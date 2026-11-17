@@ -31,6 +31,12 @@
   names, which anyone can choose, and lookalike spellings count as the tag
   (fullwidth letters, other angle brackets, invisible characters in between).
   The bridge alerts on the tag in a file name or the sender's name too.
+- **Downloads appear whole and are never overwritten**: a download is written
+  to a private temporary file of its own and then published under its name in
+  one step, so two downloads of the same file at once cannot mix, and the first
+  complete one stays. A file a sender named like a download in progress
+  (`.wa-part.…`) is saved with `_` for its first dot. Reported and fixed by
+  @henryabra.
 
 - **Plugin 1.5.0**: the plugin downloads the 1.5.0 binaries (pinned checksums
   updated with `scripts/bump-plugin.sh`), with `get_activity_report` and the
