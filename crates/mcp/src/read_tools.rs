@@ -108,8 +108,13 @@ fn list_messages(store: &Store, args: &Args<'_>) -> Result<Output, ToolError> {
     let shown = if include_context && !messages.is_empty() {
         let mut windows = Vec::new();
         for message in &messages {
-            let context = checked(db.message_context(&message.id, context_before, context_after))?
-                .ok_or_else(|| not_found(&message.id))?;
+            let context = checked(db.message_context(
+                &message.id,
+                Some(&message.chat_jid),
+                context_before,
+                context_after,
+            ))?
+            .ok_or_else(|| not_found(&message.id))?;
             // `before` comes newest first; a window reads oldest first.
             let mut window: Vec<Message> = context.before.into_iter().rev().collect();
             window.push(context.message);
@@ -187,7 +192,7 @@ fn get_message_context(store: &Store, args: &Args<'_>) -> Result<Output, ToolErr
     let before = args.int_or("before", 5)?;
     let after = args.int_or("after", 5)?;
     check_non_negative(&[("before", before), ("after", after)])?;
-    let context = checked(open(store)?.message_context(&message_id, before, after))?
+    let context = checked(open(store)?.message_context(&message_id, None, before, after))?
         .ok_or_else(|| not_found(&message_id))?;
     Output::object(&mark_context(context))
 }
