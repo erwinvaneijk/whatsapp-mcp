@@ -271,6 +271,15 @@ fn chat_names_are_kept_unless_a_new_one_is_given() {
         .unwrap();
     assert_eq!(name, "Club");
     assert_eq!(last, "2026-11-04 11:00:00+01:00");
+    // An older time (a history chunk with older messages) does not move the
+    // chat back; compared as moments, not as text with other offsets.
+    let older = time("2026-11-04T11:30:00+05:00");
+    writer.store_chat("c@s.whatsapp.net", "", older).unwrap();
+    let last: String = writer
+        .connection()
+        .query_row("SELECT last_message_time FROM chats", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(last, "2026-11-04 11:00:00+01:00");
     assert!(writer.chat_exists("c@s.whatsapp.net").unwrap());
     assert!(!writer.chat_exists("x@s.whatsapp.net").unwrap());
 }
@@ -688,4 +697,98 @@ fn existing_folders_and_files_are_made_private() {
     for name in ["messages.db", "messages.db-wal", "messages.db-shm"] {
         assert_eq!(mode(&store.join(name)), 0o600, "{name}");
     }
+}
+
+/// Storing a message again (history sync re-sends messages) updates its
+/// row in place: the full-text index loses the old text, stays sound, and
+/// the rowid that paging cursors use does not change.
+#[test]
+fn storing_a_message_again_keeps_the_index_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let writer = Writer::open(dir.path()).unwrap();
+    let now = time("2026-11-04T22:00:52+01:00");
+    writer.store_chat("c@s.whatsapp.net", "C", now).unwrap();
+    let message = |content: &str| NewMessage {
+        id: "m1".into(),
+        chat_jid: "c@s.whatsapp.net".into(),
+        sender: "1".into(),
+        content: content.into(),
+        timestamp: Some(now),
+        ..Default::default()
+    };
+    let conn = writer.connection();
+    let rowid = || -> i64 {
+        conn.query_row("SELECT rowid FROM messages WHERE id = 'm1'", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    let hits = |word: &str| -> i64 {
+        conn.query_row(
+            "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?",
+            [word],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    writer.store_message(&message("oldword")).unwrap();
+    let first = rowid();
+    writer.store_message(&message("newword")).unwrap();
+    assert_eq!(rowid(), first, "the row is updated in place");
+    assert_eq!(hits("oldword"), 0);
+    assert_eq!(hits("newword"), 1);
+    conn.execute_batch(
+        "INSERT INTO messages_fts(messages_fts, rank) VALUES ('integrity-check', 1)",
+    )
+    .expect("the index matches the messages");
+}
+
+/// The index is rebuilt once for a database written before the upsert,
+/// not on every start.
+#[test]
+fn the_index_is_rebuilt_only_when_it_may_be_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = time("2026-11-04T22:00:52+01:00");
+    {
+        let writer = Writer::open(dir.path()).unwrap();
+        writer.store_chat("c@s.whatsapp.net", "C", now).unwrap();
+        writer
+            .store_message(&NewMessage {
+                id: "m1".into(),
+                chat_jid: "c@s.whatsapp.net".into(),
+                sender: "1".into(),
+                content: "hello".into(),
+                timestamp: Some(now),
+                ..Default::default()
+            })
+            .unwrap();
+        // Empty the index, so a rebuild shows.
+        writer
+            .connection()
+            .execute_batch("INSERT INTO messages_fts(messages_fts) VALUES ('delete-all')")
+            .unwrap();
+    }
+    let hits = |writer: &Writer| -> i64 {
+        writer
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'hello'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let writer = Writer::open(dir.path()).unwrap();
+    assert_eq!(hits(&writer), 0, "no rebuild on an ordinary start");
+    writer
+        .connection()
+        .execute_batch("PRAGMA user_version = 0")
+        .unwrap();
+    drop(writer);
+    let writer = Writer::open(dir.path()).unwrap();
+    assert_eq!(
+        hits(&writer),
+        1,
+        "rebuilt for a database from before the upsert"
+    );
 }

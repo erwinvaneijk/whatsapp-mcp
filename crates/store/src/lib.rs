@@ -13,7 +13,7 @@ mod write;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError};
 
 use cache::{Cache, SharedNames};
 
@@ -225,11 +225,6 @@ struct Schema {
 }
 
 impl Db {
-    /// Opens `messages.db` read-only with these names.
-    pub fn open(path: &Path, names: Arc<Names>) -> Result<Db> {
-        Db::open_shared(path, Arc::new(RwLock::new(names)))
-    }
-
     /// Opens `messages.db` read-only; the SQL functions read the names
     /// from `names` on each call, so they can be replaced while it is open.
     pub(crate) fn open_shared(path: &Path, names: SharedNames) -> Result<Db> {
@@ -420,10 +415,13 @@ impl Db {
     }
 
     /// A message and up to `before` and `after` messages around it in its
-    /// chat; `None` when there is no message with this ID.
+    /// chat; `None` when there is no message with this ID. An ID is unique
+    /// only within a chat: give `chat_jid` when it is known, or the message
+    /// may be taken from another chat.
     pub fn message_context(
         &self,
         message_id: &str,
+        chat_jid: Option<&str>,
         before: i64,
         after: i64,
     ) -> Result<Option<MessageContext>> {
@@ -432,9 +430,9 @@ impl Db {
             .conn
             .query_row(
                 &format!(
-                    "SELECT {MESSAGE_COLUMNS}, {quoted}, messages.timestamp, messages.chat_jid FROM messages JOIN chats ON messages.chat_jid = chats.jid WHERE messages.id = ?"
+                    "SELECT {MESSAGE_COLUMNS}, {quoted}, messages.timestamp, messages.chat_jid FROM messages JOIN chats ON messages.chat_jid = chats.jid WHERE messages.id = ?1 AND (?2 IS NULL OR messages.chat_jid = ?2)"
                 ),
-                [message_id],
+                rusqlite::params![message_id, chat_jid],
                 |row| {
                     Ok((
                         message_from_row(row)?,

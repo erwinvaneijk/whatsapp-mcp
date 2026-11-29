@@ -97,7 +97,9 @@ impl Writer {
     }
 
     /// Stores a chat, or updates it: a new non-empty name replaces the old
-    /// one, the time always.
+    /// one, a later time the earlier one. A history sync chunk with older
+    /// messages must not move the chat back in time. Times are compared
+    /// with `julianday`, because their UTC offsets differ.
     pub fn store_chat(
         &self,
         jid: &str,
@@ -108,7 +110,12 @@ impl Writer {
             "INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)
 		 ON CONFLICT(jid) DO UPDATE SET
 		   name = COALESCE(NULLIF(excluded.name, ''), chats.name),
-		   last_message_time = excluded.last_message_time",
+		   last_message_time = CASE
+		     WHEN chats.last_message_time IS NULL
+		       OR julianday(excluded.last_message_time) > julianday(chats.last_message_time)
+		     THEN excluded.last_message_time
+		     ELSE chats.last_message_time
+		   END",
             params![jid, name, stored_time(&last_message_time)],
         )?;
         Ok(())
@@ -116,15 +123,25 @@ impl Writer {
 
     /// Stores a message, replacing one with the same ID in the same chat. A
     /// message without text and without media is not stored.
+    ///
+    /// An upsert, not `INSERT OR REPLACE`: REPLACE deletes the old row
+    /// without firing the delete trigger, which left its entry in the
+    /// full-text index, and gave the row a new rowid.
     pub fn store_message(&self, m: &NewMessage) -> Result<()> {
         if m.content.is_empty() && m.media_type.is_empty() {
             return Ok(());
         }
         let quoted = (!m.quoted_message_id.is_empty()).then_some(m.quoted_message_id.as_str());
         self.conn.execute(
-            "INSERT OR REPLACE INTO messages
+            "INSERT INTO messages
 		(id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url, media_key, file_sha256, file_enc_sha256, file_length, quoted_message_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id, chat_jid) DO UPDATE SET
+		  sender = excluded.sender, content = excluded.content, timestamp = excluded.timestamp,
+		  is_from_me = excluded.is_from_me, media_type = excluded.media_type,
+		  filename = excluded.filename, url = excluded.url, media_key = excluded.media_key,
+		  file_sha256 = excluded.file_sha256, file_enc_sha256 = excluded.file_enc_sha256,
+		  file_length = excluded.file_length, quoted_message_id = excluded.quoted_message_id",
             params![
                 m.id,
                 m.chat_jid,
@@ -293,13 +310,33 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     if !has_quoted {
         conn.execute_batch("ALTER TABLE messages ADD COLUMN quoted_message_id TEXT")?;
     }
-    // SQLite is bundled with FTS5, so the index is always created. Rebuilding
-    // fills it with messages stored while a Go bridge without FTS5 ran.
+    // SQLite is bundled with FTS5, so the index is always created. It is
+    // rebuilt only when it may be stale: its triggers were missing (a Go
+    // bridge without FTS5 ran), or the database predates the upsert in
+    // `store_message` (`user_version` below FTS_CLEAN), whose REPLACE left
+    // stale entries.
+    let had_triggers = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_ai'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     conn.execute_batch(FTS_SQL)?;
-    conn.execute_batch("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")?;
+    if !had_triggers || version < FTS_CLEAN {
+        conn.execute_batch("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")?;
+    }
+    if version < FTS_CLEAN {
+        conn.pragma_update(None, "user_version", FTS_CLEAN)?;
+    }
     conn.execute_batch(NAMES_SQL)?;
     Ok(())
 }
+
+/// The `user_version` from which the full-text index has no stale entries.
+const FTS_CLEAN: i64 = 1;
 
 /// A time as `messages.db` stores it, the form Go's SQLite driver wrote
 /// (`2006-01-02 15:04:05.999999999-07:00`): a fraction only when there is

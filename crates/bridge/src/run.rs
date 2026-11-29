@@ -733,37 +733,42 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
     ));
     {
         let writer = shared.writer();
-        for push in &sync.pushnames {
-            let (Some(id), Some(name)) = (push.id.as_deref(), push.pushname.as_deref()) else {
-                continue;
-            };
-            let names = ContactNames {
-                push_name: name.to_string(),
-                ..ContactNames::default()
-            };
-            warn_on_error("store push name", writer.store_contact(id, &names));
-        }
-        for mapping in &sync.phone_number_to_lid_mappings {
-            if let (Some(lid), Some(pn)) = (mapping.lid_jid.as_deref(), mapping.pn_jid.as_deref())
-                && let Some((lid, pn)) = receive::lid_pair_text(lid, pn)
-            {
-                warn_on_error("store LID mapping", writer.store_lid_mapping(&lid, &pn));
+        in_transaction(&writer, || {
+            for push in &sync.pushnames {
+                let (Some(id), Some(name)) = (push.id.as_deref(), push.pushname.as_deref()) else {
+                    continue;
+                };
+                let names = ContactNames {
+                    push_name: name.to_string(),
+                    ..ContactNames::default()
+                };
+                warn_on_error("store push name", writer.store_contact(id, &names));
             }
-        }
-        for conversation in &sync.conversations {
-            for other in [&conversation.lid_jid, &conversation.pn_jid]
-                .into_iter()
-                .flatten()
-            {
-                if let Some((lid, pn)) = receive::lid_pair_text(&conversation.id, other) {
+            for mapping in &sync.phone_number_to_lid_mappings {
+                if let (Some(lid), Some(pn)) =
+                    (mapping.lid_jid.as_deref(), mapping.pn_jid.as_deref())
+                    && let Some((lid, pn)) = receive::lid_pair_text(lid, pn)
+                {
                     warn_on_error("store LID mapping", writer.store_lid_mapping(&lid, &pn));
                 }
             }
-        }
+            for conversation in &sync.conversations {
+                for other in [&conversation.lid_jid, &conversation.pn_jid]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some((lid, pn)) = receive::lid_pair_text(&conversation.id, other) {
+                        warn_on_error("store LID mapping", writer.store_lid_mapping(&lid, &pn));
+                    }
+                }
+            }
+        });
     }
 
+    // Names first: asking WhatsApp for a group's subject waits, and the
+    // store is not locked while waiting.
     let own_user = client.own_user();
-    let mut stored = 0usize;
+    let mut chats = Vec::new();
     for conversation in &sync.conversations {
         if conversation.id.is_empty() {
             continue;
@@ -789,22 +794,47 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
         else {
             continue;
         };
-        let writer = shared.writer();
-        warn_on_error(
-            "store chat",
-            writer.store_chat(&conversation.id, &name, history.latest),
-        );
-        for row in &history.messages {
-            match writer.store_message(row) {
-                Ok(()) => stored += 1,
-                Err(e) => log::warning(&format!(
-                    "Failed to store history message: {}",
-                    log::clean(&e.to_string())
-                )),
+        chats.push((conversation.id.as_str(), name, history));
+    }
+
+    // One transaction for the chunk: one commit instead of one per message,
+    // and `serve` never reads half a chunk.
+    let mut stored = 0usize;
+    let writer = shared.writer();
+    in_transaction(&writer, || {
+        for (chat_jid, name, history) in &chats {
+            warn_on_error(
+                "store chat",
+                writer.store_chat(chat_jid, name, history.latest),
+            );
+            for row in &history.messages {
+                match writer.store_message(row) {
+                    Ok(()) => stored += 1,
+                    Err(e) => log::warning(&format!(
+                        "Failed to store history message: {}",
+                        log::clean(&e.to_string())
+                    )),
+                }
             }
         }
-    }
+    });
     log::line(&format!("History sync complete. Stored {stored} messages."));
+}
+
+/// Runs `store` in one transaction. Without one (it could not be started),
+/// each write commits on its own.
+fn in_transaction(writer: &Writer, store: impl FnOnce()) {
+    let transaction = writer.connection().unchecked_transaction();
+    if let Err(e) = &transaction {
+        log::warning(&format!(
+            "Failed to start a transaction: {}",
+            log::clean(&e.to_string())
+        ));
+    }
+    store();
+    if let Ok(transaction) = transaction {
+        warn_on_error("commit history sync", transaction.commit());
+    }
 }
 
 fn warn_on_error(what: &str, result: whatsapp_mcp_store::Result<()>) {
