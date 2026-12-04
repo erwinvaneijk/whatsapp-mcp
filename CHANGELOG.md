@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.3.1
 
+Fixes from the repository audit, mostly in how the bridge stores messages, and dependency updates for three security advisories.
+
+### What you need to do
+
+Replace the binary (from the release, or `cargo build --release`) and restart the bridge (`whatsapp-mcp service install`). On a large store, the first start takes a few seconds longer while the search index is rebuilt once.
+
+### All changes
+
+- **Dependency updates** ([#117](https://github.com/erwinvaneijk/whatsapp-mcp/pull/117)): `cookie` 0.18.3 (private cookie nonces could repeat in processes that fork), `curve25519-dalek` 5.1.0 ([RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620), wrong results on the AVX-512 backend, which these builds do not use), and `pin-project-lite` 0.2.19 (0.2.17 was yanked).
 - **Plugin 1.3.0**: the plugin downloads the 1.3.0 binaries (pinned checksums updated with `scripts/bump-plugin.sh`), with `get_group_info` and cursor paging. After `claude plugin update`, start a new session and run `whatsapp-mcp service install` to restart the bridge on it; `get_group_info` needs the new bridge.
 - **Search index stays correct when a message is stored again** ([audit](docs/audit-report.md), finding 1). The bridge stored messages with `INSERT OR REPLACE`, which deletes the old row without firing the full-text index's delete trigger, so every message stored again (history sync re-sends many) left a stale entry in `messages_fts`, and the message got a new rowid. Messages are now updated in place: the index follows, and the rowid that paging cursors use stays the same.
 - **No full search index rebuild on every bridge start** (finding 5). The index is rebuilt only when its triggers were missing (a Go bridge without FTS5 ran), and once for a database from an older bridge, to clear its stale entries; `PRAGMA user_version` records that this was done. On a large store, the first start after the update takes a few seconds longer.
