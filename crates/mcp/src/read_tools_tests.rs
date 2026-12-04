@@ -266,6 +266,34 @@ fn list_messages_context() {
     assert!(!around(5, 5).contains("Chapter"));
 }
 
+/// An ID is unique only within a chat: the context of a match comes from
+/// the match's own chat, even when another chat has a message with the
+/// same ID (that chat's JID sorts first, so a lookup by ID alone finds it).
+#[test]
+fn list_messages_context_uses_the_matchs_chat() {
+    let (dir, store) = fixture();
+    let writer = Writer::open(dir.path()).unwrap();
+    writer
+        .store_message(&NewMessage {
+            id: "M3".into(),
+            chat_jid: CLUB.into(),
+            sender: "31600000009".into(),
+            content: "Same ID, other chat".into(),
+            timestamp: Some(at(7).0),
+            ..Default::default()
+        })
+        .unwrap();
+    drop(writer);
+    let shown = text(
+        &store,
+        "list_messages",
+        json!({"chat_jid": MARIA, "query": "station"}),
+    );
+    assert_eq!(ids(&shown), ["M2", "M3", "M4"]);
+    assert!(shown.contains("Yes, at the station"), "{shown}");
+    assert!(!shown.contains("other chat"), "{shown}");
+}
+
 #[test]
 fn every_tool_marks_text_from_others() {
     let (_dir, store) = fixture();
