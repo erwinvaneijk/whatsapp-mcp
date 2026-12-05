@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Plugin 1.3.1**: the plugin downloads the 1.3.1 binaries (pinned checksums updated with `scripts/bump-plugin.sh`), with the audit fixes and dependency updates. After `claude plugin update`, start a new session and run `whatsapp-mcp service install` to restart the bridge on it.
+
 ## 1.3.1
 
 Fixes from the repository audit, mostly in how the bridge stores messages, and dependency updates for three security advisories.
