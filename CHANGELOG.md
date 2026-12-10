@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Dependency updates for `serde_json` and `serde`**: `serde_json` 1.0.157 fixes three advisories: [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649) (deserializing `RawValue` from a `Map` skipped JSON validation), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) (parsing a `Value` from untrusted input could overflow the stack) and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659) (a `bool` map key could produce a non-UTF-8 error message). `serde`, `serde_core` and `serde_derive` 1.0.230 replace 1.0.229, which was yanked. The crates' version requirements now ask for at least these versions.
 - **Plugin 1.3.1**: the plugin downloads the 1.3.1 binaries (pinned checksums updated with `scripts/bump-plugin.sh`), with the audit fixes and dependency updates. After `claude plugin update`, start a new session and run `whatsapp-mcp service install` to restart the bridge on it.
 
 ## 1.3.1
