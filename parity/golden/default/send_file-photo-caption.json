@@ -20,7 +20,7 @@
   "result": {
     "content": [
       {
-        "text": "{\n  \"success\": true,\n  \"message\": \"Message sent\"\n}",
+        "text": "{\n  \"success\": true,\n  \"message\": \"Message sent\",\n  \"message_id\": \"3EB0C0FFEE0000000000000001\"\n}",
         "type": "text"
       }
     ],
@@ -28,6 +28,7 @@
     "resultType": "complete",
     "structuredContent": {
       "message": "Message sent",
+      "message_id": "3EB0C0FFEE0000000000000001",
       "success": true
     }
   },

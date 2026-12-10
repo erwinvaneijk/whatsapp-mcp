@@ -215,7 +215,7 @@ curl -s -X POST http://127.0.0.1:8080/api/download \
 
 ### Full control (sending)
 
-By default nothing is sent. The MCP server leaves out the tools that send (`send_message`, `send_file`, `send_audio_message`, `react_to_message`), and the bridge refuses to send or react (HTTP 403), also for a program that has the token. The model can still search and read your messages and download media. This removes the way out for a prompt injection hidden in a received message.
+By default nothing is sent. The MCP server leaves out the tools that send (`send_message`, `send_file`, `send_audio_message`, `react_to_message`, `edit_message`, `delete_message`), and the bridge refuses to send, react, edit or delete (HTTP 403), also for a program that has the token. The model can still search and read your messages and download media. This removes the way out for a prompt injection hidden in a received message.
 
 To let the model send, set `full_control: yes` in the [configuration file](#configuration), or `WHATSAPP_FULL_CONTROL=1` for both `serve` and `bridge`, and restart them. Then:
 
@@ -237,7 +237,7 @@ This lowers the risk but cannot rule it out: a model can still be misled. For fu
 
 ### Control whom the bridge is allowed to send to
 
-Set `send_allowlist` in the [configuration file](#configuration), or `WHATSAPP_SEND_ALLOWLIST` in the bridge's environment, to the chats it may send messages and reactions to. Anything else is refused by the bridge with HTTP 403, so a message that tries to make Claude write to someone else (prompt injection) cannot succeed. This also applies to calls that bypass the MCP server.
+Set `send_allowlist` in the [configuration file](#configuration), or `WHATSAPP_SEND_ALLOWLIST` in the bridge's environment, to the chats it may send messages and reactions to, and edit or delete messages in. Anything else is refused by the bridge with HTTP 403, so a message that tries to make Claude write to someone else (prompt injection) cannot succeed. This also applies to calls that bypass the MCP server.
 
 ```yaml
 send_allowlist:
@@ -330,6 +330,10 @@ These send, so they are only there with [full control](#full-control-sending) on
 - **send_file**: send a photo, video, document or other file from the media folder
 - **send_audio_message**: send audio from the media folder as a voice message (Opus in an `.ogg` file is sent as it is; anything else needs FFmpeg to convert it)
 - **react_to_message**: add a reaction to a message, or remove it
+- **edit_message**: change the text of a message you sent, within 20 minutes of sending (WhatsApp's limit; text messages only)
+- **delete_message**: delete a message for everyone: your own, or someone else's in a group where you are an admin
+
+The three send tools return the sent message's `message_id`, for `edit_message`, `delete_message` or a reply.
 
 ### Media
 

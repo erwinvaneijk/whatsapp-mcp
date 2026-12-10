@@ -1312,7 +1312,7 @@
     },
     {
       "name": "send_message",
-      "description": "Send a WhatsApp message to a person or group. For group chats use the JID.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        message: The message text to send\n        reply_to_message_id: Optional message id to quote-reply to. The id can be obtained\n                 from list_messages or get_message_context (the `id` field). Passing this\n                 makes the outbound message appear as a reply in the recipient's chat.\n        reply_to_sender_jid: JID of the original message's sender. Required for group\n                 replies (WhatsApp needs to know whose message you're quoting); optional\n                 for direct chats.\n        mentions: Optional list of people to @mention, as phone numbers (country code, no +)\n                 or JIDs. Also put \"@<number>\" for each of them in the message text,\n                 otherwise WhatsApp does not highlight the mention.\n\n    Returns:\n        A dictionary containing success status and a status message\n    ",
+      "description": "Send a WhatsApp message to a person or group. For group chats use the JID.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        message: The message text to send\n        reply_to_message_id: Optional message id to quote-reply to. The id can be obtained\n                 from list_messages or get_message_context (the `id` field). Passing this\n                 makes the outbound message appear as a reply in the recipient's chat.\n        reply_to_sender_jid: JID of the original message's sender. Required for group\n                 replies (WhatsApp needs to know whose message you're quoting); optional\n                 for direct chats.\n        mentions: Optional list of people to @mention, as phone numbers (country code, no +)\n                 or JIDs. Also put \"@<number>\" for each of them in the message text,\n                 otherwise WhatsApp does not highlight the mention.\n\n    Returns:\n        A dictionary containing success status, a status message and, when sent, message_id:\n        the ID of the sent message, for edit_message, delete_message or a reply\n    ",
       "inputSchema": {
         "properties": {
           "mentions": {
@@ -1385,7 +1385,7 @@
     },
     {
       "name": "send_file",
-      "description": "Send a file such as a picture, raw audio, video or document via WhatsApp to the specified recipient. For group messages use the JID. Optionally include a caption that appears attached to the media in WhatsApp.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the media file to send (image, video, document)\n        caption: Optional text caption that appears attached to the media (default empty). Captions on documents may not be shown on all WhatsApp clients.\n\n    Returns:\n        A dictionary containing success status and a status message\n    ",
+      "description": "Send a file such as a picture, raw audio, video or document via WhatsApp to the specified recipient. For group messages use the JID. Optionally include a caption that appears attached to the media in WhatsApp.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the media file to send (image, video, document)\n        caption: Optional text caption that appears attached to the media (default empty). Captions on documents may not be shown on all WhatsApp clients.\n\n    Returns:\n        A dictionary containing success status, a status message and, when sent, message_id:\n        the ID of the sent message, for edit_message, delete_message or a reply\n    ",
       "inputSchema": {
         "properties": {
           "caption": {
@@ -1424,7 +1424,7 @@
     },
     {
       "name": "send_audio_message",
-      "description": "Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the audio file to send (will be converted to Opus .ogg if it's not a .ogg file)\n\n    Returns:\n        A dictionary containing success status and a status message\n    ",
+      "description": "Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the audio file to send (will be converted to Opus .ogg if it's not a .ogg file)\n\n    Returns:\n        A dictionary containing success status, a status message and, when sent, message_id:\n        the ID of the sent message, for edit_message, delete_message or a reply\n    ",
       "inputSchema": {
         "properties": {
           "media_path": {
@@ -1523,6 +1523,79 @@
       },
       "annotations": {
         "title": "React to Message",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "edit_message",
+      "description": "Edit the text of a WhatsApp message you sent. Only your own text messages can be edited, and only within\n    20 minutes of sending; WhatsApp ignores later edits, so the bridge refuses them.\n\n    Args:\n        message_id: The ID of the message to edit (returned by send_message, or shown by list_messages)\n        chat_jid: The JID of the chat containing the message\n        new_message: The new text of the message\n\n    Returns:\n        A dictionary containing success status and a status message\n    ",
+      "inputSchema": {
+        "properties": {
+          "chat_jid": {
+            "title": "Chat Jid",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "new_message": {
+            "title": "New Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "chat_jid",
+          "new_message"
+        ],
+        "title": "edit_messageArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "edit_messageDictOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "title": "Edit Message",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "delete_message",
+      "description": "Delete a WhatsApp message for everyone. Works for your own messages, and for someone else's message in a\n    group where you are an admin. The chat shows \"This message was deleted\" instead.\n\n    Args:\n        message_id: The ID of the message to delete (returned by send_message, or shown by list_messages)\n        chat_jid: The JID of the chat containing the message\n\n    Returns:\n        A dictionary containing success status and a status message\n    ",
+      "inputSchema": {
+        "properties": {
+          "chat_jid": {
+            "title": "Chat Jid",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "chat_jid"
+        ],
+        "title": "delete_messageArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "delete_messageDictOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "title": "Delete Message",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,

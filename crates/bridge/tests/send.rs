@@ -7,9 +7,10 @@ use std::path::Path;
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use whatsapp_mcp_bridge::Jid;
 use whatsapp_mcp_bridge::send::{
-    Kind, SenderError, Uploaded, Voice, analyze_ogg_opus, attach_context_info, context_info,
-    direct_path_from_url, download_name, media_kind, media_message, mention_jids, original_sender,
-    outgoing_chat_jid, placeholder_waveform, safe_chat_dir, safe_name, sent_message, stored_sender,
+    EDIT_WINDOW, Kind, SenderError, Uploaded, Voice, analyze_ogg_opus, attach_context_info,
+    context_info, direct_path_from_url, download_name, edit_refusal, media_kind, media_message,
+    mention_jids, original_sender, outgoing_chat_jid, placeholder_waveform, safe_chat_dir,
+    safe_name, sent_message, stored_chat_jid, stored_sender,
 };
 use whatsapp_mcp_store::{NewMessage, Writer};
 use whatsapp_rust::prelude::wa;
@@ -188,6 +189,34 @@ fn sent_messages_go_into_the_existing_chat() {
         outgoing_chat_jid(&writer, &group).unwrap(),
         group.to_string()
     );
+}
+
+/// A message sent to a phone number can be stored in the contact's LID
+/// chat; editing, deleting or reacting by either ID finds it (#128).
+#[test]
+fn stored_messages_are_found_by_phone_number_or_lid() {
+    let (_dir, writer) = store();
+    writer
+        .store_lid_mapping("123456789012345", "31612345678")
+        .unwrap();
+    let pn = Jid::parse("31612345678@s.whatsapp.net").unwrap();
+    let lid = Jid::parse("123456789012345@lid").unwrap();
+    writer
+        .store_chat(&lid.to_string(), "Maria", earlier())
+        .unwrap();
+    let mut msg = wa::Message::default();
+    msg.conversation = s("hi");
+    store_sent(&writer, "SENT1", &pn, &msg);
+
+    let found = |chat: &Jid, id: &str| stored_chat_jid(&writer, id, chat).unwrap();
+    assert_eq!(found(&pn, "SENT1"), Some(lid.to_string()));
+    assert_eq!(found(&lid, "SENT1"), Some(lid.to_string()));
+    let device = Jid::parse("31612345678:3@s.whatsapp.net").unwrap();
+    assert_eq!(found(&device, "SENT1"), Some(lid.to_string()));
+    assert_eq!(found(&pn, "OTHER"), None);
+    // Another contact's chat does not find it.
+    let stranger = Jid::parse("31699999999@s.whatsapp.net").unwrap();
+    assert_eq!(found(&stranger, "SENT1"), None);
 }
 
 #[test]
@@ -692,4 +721,33 @@ fn downloads_are_private() {
     assert_eq!(std::fs::read(&file).unwrap(), b"photo");
     assert_eq!(mode(&file), 0o600);
     assert!(!chat_dir.join("image_20261104_220052.jpg.part").exists());
+}
+
+/// Only my own text messages are edited, and only within WhatsApp's edit
+/// window: later edits are dropped by the receivers.
+#[test]
+fn edit_refusals() {
+    let sent = DateTime::parse_from_rfc3339("2026-11-04T22:00:00+01:00").unwrap();
+    // "Now" in another offset than the stored time, to compare moments.
+    let at = |rfc3339: &str| {
+        DateTime::parse_from_rfc3339(rfc3339)
+            .unwrap()
+            .with_timezone(&Local)
+    };
+    let fresh = at("2026-11-04T21:19:59Z");
+    assert_eq!(EDIT_WINDOW, chrono::TimeDelta::minutes(20));
+    assert_eq!(edit_refusal(true, "", Some(sent), fresh), None);
+    assert_eq!(
+        edit_refusal(false, "", Some(sent), fresh),
+        Some("Only your own messages can be edited")
+    );
+    assert_eq!(
+        edit_refusal(true, "image", Some(sent), fresh),
+        Some("Only text messages can be edited")
+    );
+    assert_eq!(
+        edit_refusal(true, "", Some(sent), at("2026-11-04T21:20:00Z")),
+        Some("This message is too old to edit: WhatsApp allows edits for 20 minutes after sending")
+    );
+    assert!(edit_refusal(true, "", None, fresh).is_some());
 }
