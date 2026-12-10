@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 # Pinned to the commit tested in phase 1 (docs/archive/rust-1.0/phase1.md).
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "cd2d885891851405648c109c8db9ed78b7ca93c4" }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a" }
 bytes = "1.12.1"
 http-body-util = "0.1.5"
 hyper = { version = "1.12.0", features = ["server", "http1"] }
@@ -30,9 +30,8 @@ workspace = true
 
 [dev-dependencies]
 # To build history sync payloads in tests, as WhatsApp sends them: a
-# protobuf (buffa, as whatsapp-rust uses) compressed with zlib. Both are
-# already in the tree through whatsapp-rust.
-buffa = "0.9.2"
+# protobuf (encoded through whatsapp-rust's prelude) compressed with zlib,
+# which is already in the tree through whatsapp-rust.
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 tempfile = "3.27.0"

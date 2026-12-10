@@ -500,6 +500,12 @@ impl Lookups for Arc<Client> {
     }
 }
 
+/// whatsapp-rust's timestamp as a chrono one. Every `Timestamp` is within
+/// chrono's range; the epoch only stands in if that ever stops being so.
+fn utc(timestamp: whatsapp_rust::Timestamp) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::from_timestamp_millis(timestamp.as_millis()).unwrap_or_default()
+}
+
 /// whatsapp-rust's JID in the bridge's own form.
 fn text_jid(jid: &Jid) -> Option<TextJid> {
     TextJid::parse(&jid.to_string()).ok()
@@ -627,7 +633,7 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
         &info.id,
         &chat_jid,
         &sender,
-        info.timestamp,
+        utc(info.timestamp),
         source.is_from_me,
         msg,
         chrono::Local::now(),
@@ -635,7 +641,7 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
     let writer = shared.writer();
     warn_on_error(
         "store chat",
-        writer.store_chat(&chat_jid, &name, receive::local(info.timestamp)),
+        writer.store_chat(&chat_jid, &name, receive::local(utc(info.timestamp))),
     );
     if row.content.is_empty() && row.media_type.is_empty() {
         // Where unhandled message types disappear: say so, so they can be
