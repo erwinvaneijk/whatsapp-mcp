@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.3.2
+
+Sending to groups works again, and dependency updates for three `serde_json` advisories.
+
+### What you need to do
+
+Replace the binary (from the release, or `cargo build --release`) and restart the bridge (`whatsapp-mcp service install`). Until then, every send to a group fails with `400 bad-request`.
+
+### All changes
 
 - **Sending to a group works again** ([#123](https://github.com/erwinvaneijk/whatsapp-mcp/issues/123)). Since 2026-12-07 WhatsApp's servers refuse the request whatsapp-rust made to learn a group member's identity key (a pre-key fetch for the member's primary device), and one refused member failed the whole send with `400 bad-request`. whatsapp-rust 0.8 (pinned at `29ac459e`) asks for the identity key with the identity IQ, as WhatsApp Web does ([oxidezap/whatsapp-rust#2234](https://github.com/oxidezap/whatsapp-rust/pull/2234)), and no longer leaves out members whose lookup is still refused ([#2251](https://github.com/oxidezap/whatsapp-rust/pull/2251)). The bridge follows two API changes in 0.8: message timestamps and media retry results. Restart the bridge after updating.
 - **Dependency updates for `serde_json` and `serde`**: `serde_json` 1.0.157 fixes three advisories: [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649) (deserializing `RawValue` from a `Map` skipped JSON validation), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) (parsing a `Value` from untrusted input could overflow the stack) and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659) (a `bool` map key could produce a non-UTF-8 error message). `serde`, `serde_core` and `serde_derive` 1.0.230 replace 1.0.229, which was yanked. The crates' version requirements now ask for at least these versions.
