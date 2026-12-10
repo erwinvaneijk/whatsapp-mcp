@@ -394,10 +394,10 @@ impl Live {
             .await
             .map_err(|e| format!("failed to request media retry: {e}"))?;
         match result {
-            MediaRetryResult::Success { direct_path } if direct_path.is_empty() => {
+            MediaRetryResult::Success { direct_path, .. } if direct_path.is_empty() => {
                 Err("media retry returned an empty path".into())
             }
-            MediaRetryResult::Success { direct_path } => Ok(direct_path),
+            MediaRetryResult::Success { direct_path, .. } => Ok(direct_path),
             other => Err(format!(
                 "the sender's phone could not provide the media: {other:?}"
             )),

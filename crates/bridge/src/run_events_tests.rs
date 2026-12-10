@@ -6,8 +6,6 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::sync::Mutex;
 
-use buffa::Message as _;
-use chrono::{DateTime, TimeZone, Utc};
 use whatsapp_mcp_store::Writer;
 use whatsapp_rust::types::events::{
     BatchOrigin, Connected, ContactUpdate, Disconnected, Event, InboundMessage, LazyHistorySync,
@@ -73,8 +71,8 @@ fn jid(text: &str) -> Jid {
     text.parse().unwrap()
 }
 
-fn at(seconds: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(1_793_829_652 + seconds, 0).unwrap()
+fn at(seconds: i64) -> whatsapp_rust::Timestamp {
+    whatsapp_rust::Timestamp::from_secs(1_793_829_652 + seconds).unwrap()
 }
 
 fn text(t: &str) -> wa::Message {
