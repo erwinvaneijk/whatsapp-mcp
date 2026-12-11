@@ -26,7 +26,7 @@ fn at(minute: u32) -> Timestamp {
 fn fixture() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let writer = Writer::open(dir.path()).unwrap();
-    let chat = |jid: &str, name: &str, minute| writer.store_chat(jid, name, at(minute).0);
+    let chat = |jid: &str, name: &str, minute| writer.store_chat(jid, name, &at(minute).0);
     chat(MARIA, "Maria", 5).unwrap();
     chat(TOM_LID, "", 6).unwrap();
     chat(CLUB, "Book club", 9).unwrap();

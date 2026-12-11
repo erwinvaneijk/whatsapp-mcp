@@ -2,7 +2,8 @@
 //! skipped messages and chat names. Rows stored by the Go bridge before 1.0
 //! follow the same rules.
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use whatsapp_mcp_bridge::Jid;
 use whatsapp_mcp_bridge::receive::{
     ChatName, chat_name, counterpart, group_fallback, history_conversation, lid_pair,
@@ -24,8 +25,11 @@ fn s(text: &str) -> Option<String> {
     Some(text.to_string())
 }
 
-fn now() -> DateTime<Local> {
-    Local.with_ymd_and_hms(2026, 11, 4, 22, 0, 52).unwrap()
+fn now() -> ZonedDateTime {
+    jiff::civil::date(2026, 11, 4)
+        .at(22, 0, 52, 0)
+        .to_zoned_datetime(TimeZone::system())
+        .unwrap()
 }
 
 fn text(t: &str) -> wa::Message {
@@ -68,18 +72,15 @@ fn conversation(id: &str, messages: Vec<wa::HistorySyncMsg>) -> wa::Conversation
 fn times_are_local_and_zero_is_no_time() {
     assert_eq!(unix_local(0), None);
     let t = unix_local(1_793_829_652).unwrap();
-    assert_eq!(t.timestamp(), 1_793_829_652);
-    assert_eq!(
-        t.offset(),
-        Local.timestamp_opt(1_793_829_652, 0).unwrap().offset()
-    );
-    let utc = Utc.timestamp_opt(1_793_829_652, 0).unwrap();
+    let utc = Timestamp::from_second(1_793_829_652).unwrap();
+    assert_eq!(t.timestamp(), utc);
+    assert_eq!(t.offset(), TimeZone::system().to_offset(utc));
     assert_eq!(local(utc), t);
 }
 
 #[test]
 fn live_message_row() {
-    let ts = Utc.timestamp_opt(1_793_829_652, 0).unwrap();
+    let ts = Timestamp::from_second(1_793_829_652).unwrap();
     let row = live_message(
         "3EB0A1",
         "31600000001@s.whatsapp.net",
@@ -87,7 +88,7 @@ fn live_message_row() {
         ts,
         false,
         &text("hello"),
-        now(),
+        &now(),
     );
     assert_eq!(row.id, "3EB0A1");
     assert_eq!(row.chat_jid, "31600000001@s.whatsapp.net");
@@ -105,7 +106,7 @@ fn live_message_row() {
         })
         .into(),
     });
-    let row = live_message("id", "c@g.us", "1", ts, true, &image, now());
+    let row = live_message("id", "c@g.us", "1", ts, true, &image, &now());
     assert_eq!(
         (
             row.content.as_str(),
@@ -142,7 +143,7 @@ fn history_sender_rules() {
             history_item("d", 1_793_829_400, None, Some(""), Some(text("no from_me"))),
         ],
     );
-    let chat_history = history_conversation(&conv, &chat, "31600000009", now()).unwrap();
+    let chat_history = history_conversation(&conv, &chat, "31600000009", &now()).unwrap();
     assert_eq!(chat_history.latest, unix_local(1_793_829_652).unwrap());
     let senders: Vec<(&str, &str, bool)> = chat_history
         .messages
@@ -176,7 +177,7 @@ fn history_leaves_out_what_go_leaves_out() {
             &conversation("31600000001@s.whatsapp.net", vec![]),
             &chat,
             "",
-            now()
+            &now()
         )
         .is_none()
     );
@@ -188,7 +189,7 @@ fn history_leaves_out_what_go_leaves_out() {
             history_item("b", 1_793_829_652, Some(false), None, Some(text("y"))),
         ],
     );
-    assert!(history_conversation(&conv, &chat, "", now()).is_none());
+    assert!(history_conversation(&conv, &chat, "", &now()).is_none());
     // Later messages without a time, without content or without a message
     // are left out; the chat is kept.
     let conv = conversation(
@@ -206,7 +207,7 @@ fn history_leaves_out_what_go_leaves_out() {
             history_item("d", 1_793_829_500, Some(false), None, None),
         ],
     );
-    let kept = history_conversation(&conv, &chat, "", now()).unwrap();
+    let kept = history_conversation(&conv, &chat, "", &now()).unwrap();
     let ids: Vec<&str> = kept.messages.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, vec!["a"]);
 }
@@ -280,7 +281,7 @@ fn chat_names_follow_go_order() {
         .store_chat(
             "120363000000000001@g.us",
             "Stored",
-            unix_local(1_793_829_652).unwrap(),
+            &unix_local(1_793_829_652).unwrap(),
         )
         .unwrap();
     assert_eq!(

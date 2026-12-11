@@ -4,7 +4,8 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, FixedOffset, Local, TimeZone};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, ZonedDateTime};
 use whatsapp_mcp_bridge::Jid;
 use whatsapp_mcp_bridge::send::{
     EDIT_WINDOW, Kind, SenderError, Uploaded, Voice, analyze_ogg_opus, attach_context_info,
@@ -32,12 +33,15 @@ fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|i| i.to_string()).collect()
 }
 
-fn now() -> DateTime<Local> {
-    Local.with_ymd_and_hms(2026, 11, 4, 22, 0, 52).unwrap()
+fn now() -> ZonedDateTime {
+    jiff::civil::date(2026, 11, 4)
+        .at(22, 0, 52, 0)
+        .to_zoned_datetime(TimeZone::system())
+        .unwrap()
 }
 
-fn earlier() -> DateTime<FixedOffset> {
-    (now() - chrono::Duration::hours(1)).fixed_offset()
+fn earlier() -> ZonedDateTime {
+    now().checked_sub(SignedDuration::from_hours(1)).unwrap()
 }
 
 fn store() -> (tempfile::TempDir, Writer) {
@@ -74,11 +78,9 @@ fn row(
 
 fn store_sent(writer: &Writer, id: &str, chat: &Jid, msg: &wa::Message) {
     let chat_jid = outgoing_chat_jid(writer, chat).unwrap();
+    writer.store_chat(&chat_jid, "", &now()).unwrap();
     writer
-        .store_chat(&chat_jid, "", now().fixed_offset())
-        .unwrap();
-    writer
-        .store_message(&sent_message(id, &chat_jid, "31600000000", msg, now()))
+        .store_message(&sent_message(id, &chat_jid, "31600000000", msg, &now()))
         .unwrap();
 }
 
@@ -172,12 +174,12 @@ fn sent_messages_go_into_the_existing_chat() {
     assert_eq!(outgoing_chat_jid(&writer, &pn).unwrap(), pn.to_string());
     // Received messages are stored under the LID: use that chat.
     writer
-        .store_chat(&lid.to_string(), "Maria", earlier())
+        .store_chat(&lid.to_string(), "Maria", &earlier())
         .unwrap();
     assert_eq!(outgoing_chat_jid(&writer, &pn).unwrap(), lid.to_string());
     // And its own chat when that exists.
     writer
-        .store_chat(&pn.to_string(), "Maria", earlier())
+        .store_chat(&pn.to_string(), "Maria", &earlier())
         .unwrap();
     assert_eq!(outgoing_chat_jid(&writer, &lid).unwrap(), lid.to_string());
     // A device JID is stored under the user.
@@ -202,7 +204,7 @@ fn stored_messages_are_found_by_phone_number_or_lid() {
     let pn = Jid::parse("31612345678@s.whatsapp.net").unwrap();
     let lid = Jid::parse("123456789012345@lid").unwrap();
     writer
-        .store_chat(&lid.to_string(), "Maria", earlier())
+        .store_chat(&lid.to_string(), "Maria", &earlier())
         .unwrap();
     let mut msg = wa::Message::default();
     msg.conversation = s("hi");
@@ -224,7 +226,7 @@ fn sent_messages_are_stored_like_received_ones() {
     let (_dir, writer) = store();
     let group = Jid::parse("120363000000000000@g.us").unwrap();
     writer
-        .store_chat(&group.to_string(), "Book club", earlier())
+        .store_chat(&group.to_string(), "Book club", &earlier())
         .unwrap();
 
     // A reply with a mention, as the bridge builds it.
@@ -317,14 +319,14 @@ fn the_original_sender_of_a_stored_message() {
         id: id.into(),
         chat_jid: chat.into(),
         sender: sender.into(),
-        timestamp: Some(now().fixed_offset()),
+        timestamp: Some(now()),
         is_from_me: from_me,
         media_type: "image".into(),
         filename: "a.jpg".into(),
         ..Default::default()
     };
-    writer.store_chat(group, "Book club", earlier()).unwrap();
-    writer.store_chat(dm, "Maria", earlier()).unwrap();
+    writer.store_chat(group, "Book club", &earlier()).unwrap();
+    writer.store_chat(dm, "Maria", &earlier()).unwrap();
     writer
         .store_message(&photo("G1", group, "123456789012345", false))
         .unwrap();
@@ -515,7 +517,7 @@ fn media_messages_carry_the_upload() {
     );
 
     // Stored like a received message with the same media.
-    let stored = sent_message("OUT", "c@g.us", "31600000000", &doc, now());
+    let stored = sent_message("OUT", "c@g.us", "31600000000", &doc, &now());
     assert_eq!(
         (
             stored.media_type.as_str(),
@@ -627,12 +629,12 @@ fn download_names_are_safe_and_distinct() {
 
     let (_dir, writer) = store();
     let chat = "120363000000000000@g.us";
-    writer.store_chat(chat, "Book club", earlier()).unwrap();
+    writer.store_chat(chat, "Book club", &earlier()).unwrap();
     let photo = |id: &str| NewMessage {
         id: id.into(),
         chat_jid: chat.into(),
         sender: "1".into(),
-        timestamp: Some(now().fixed_offset()),
+        timestamp: Some(now()),
         media_type: "image".into(),
         filename: "image_20261104_220052.jpg".into(),
         ..Default::default()
@@ -727,26 +729,31 @@ fn downloads_are_private() {
 /// window: later edits are dropped by the receivers.
 #[test]
 fn edit_refusals() {
-    let sent = DateTime::parse_from_rfc3339("2026-11-04T22:00:00+01:00").unwrap();
+    let sent = Some(
+        whatsapp_mcp_store::Timestamp::parse_stored("2026-11-04T22:00:00+01:00")
+            .unwrap()
+            .0,
+    );
     // "Now" in another offset than the stored time, to compare moments.
     let at = |rfc3339: &str| {
-        DateTime::parse_from_rfc3339(rfc3339)
+        rfc3339
+            .parse::<jiff::Timestamp>()
             .unwrap()
-            .with_timezone(&Local)
+            .to_zoned_datetime(TimeZone::system())
     };
-    let fresh = at("2026-11-04T21:19:59Z");
-    assert_eq!(EDIT_WINDOW, chrono::TimeDelta::minutes(20));
-    assert_eq!(edit_refusal(true, "", Some(sent), fresh), None);
+    let fresh = &at("2026-11-04T21:19:59Z");
+    assert_eq!(EDIT_WINDOW, SignedDuration::from_mins(20));
+    assert_eq!(edit_refusal(true, "", sent.clone(), fresh), None);
     assert_eq!(
-        edit_refusal(false, "", Some(sent), fresh),
+        edit_refusal(false, "", sent.clone(), fresh),
         Some("Only your own messages can be edited")
     );
     assert_eq!(
-        edit_refusal(true, "image", Some(sent), fresh),
+        edit_refusal(true, "image", sent.clone(), fresh),
         Some("Only text messages can be edited")
     );
     assert_eq!(
-        edit_refusal(true, "", Some(sent), at("2026-11-04T21:20:00Z")),
+        edit_refusal(true, "", sent.clone(), &at("2026-11-04T21:20:00Z")),
         Some("This message is too old to edit: WhatsApp allows edits for 20 minutes after sending")
     );
     assert!(edit_refusal(true, "", None, fresh).is_some());

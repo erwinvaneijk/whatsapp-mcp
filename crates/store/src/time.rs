@@ -5,15 +5,14 @@
 
 use std::fmt;
 
-use chrono::{
-    DateTime, FixedOffset, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset,
-    TimeZone, Timelike, Utc,
-};
+use jiff::ZonedDateTime;
+use jiff::civil::{Date, DateTime, ISOWeekDate, Time, Weekday};
+use jiff::tz::{Offset, TimeZone};
 use serde::{Serialize, Serializer};
 
 /// A moment with the UTC offset it was stored with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Timestamp(pub DateTime<FixedOffset>);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Timestamp(pub ZonedDateTime);
 
 impl Timestamp {
     /// Reads a time as `messages.db` stores it, such as
@@ -28,18 +27,18 @@ impl Timestamp {
     /// A Unix time in seconds, in this computer's zone, as the bridge
     /// stores times. `None` when it is out of range.
     pub fn from_unix(seconds: i64) -> Option<Timestamp> {
-        let moment = Utc.timestamp_opt(seconds, 0).single()?;
-        Some(Timestamp(moment.with_timezone(&Local).fixed_offset()))
+        let moment = jiff::Timestamp::from_second(seconds).ok()?;
+        Some(Timestamp(moment.to_zoned_datetime(TimeZone::system())))
     }
 
     /// For the text output: `2026-11-04 22:00:52 +01:00`.
     pub fn display(&self) -> String {
-        let offset = self.0.offset().local_minus_utc().div_euclid(60);
+        let offset = self.0.offset().seconds().div_euclid(60);
         let sign = if offset >= 0 { '+' } else { '-' };
         let offset = offset.abs();
         format!(
             "{} {sign}{:02}:{:02}",
-            self.0.format("%Y-%m-%d %H:%M:%S"),
+            self.0.strftime("%Y-%m-%d %H:%M:%S"),
             offset / 60,
             offset % 60
         )
@@ -48,12 +47,12 @@ impl Timestamp {
     /// For JSON: `2026-11-04T22:00:52+01:00`,
     /// with six digits of fraction when there is one, and `Z` for UTC.
     pub fn iso(&self) -> String {
-        let mut text = self.0.format("%Y-%m-%dT%H:%M:%S").to_string();
-        let micros = self.0.nanosecond() / 1_000;
+        let mut text = self.0.strftime("%Y-%m-%dT%H:%M:%S").to_string();
+        let micros = self.0.subsec_nanosecond() / 1_000;
         if micros != 0 {
             text.push_str(&format!(".{micros:06}"));
         }
-        let offset = self.0.offset().local_minus_utc();
+        let offset = self.0.offset().seconds();
         if offset == 0 {
             text.push('Z');
         } else {
@@ -107,37 +106,25 @@ pub fn moment_for_sql(value: &str, name: &'static str) -> Result<String, BadMome
         value: value.to_string(),
     };
     let moment = match parse_iso(value.trim()).ok_or_else(bad)? {
-        Parsed::WithZone(moment) => moment.with_timezone(&Utc),
-        Parsed::Naive(naive) => local_to_utc(naive).ok_or_else(bad)?,
+        Parsed::WithZone(moment) => moment.timestamp(),
+        Parsed::Naive(naive) => local_to_utc(naive, &TimeZone::system()).ok_or_else(bad)?,
     };
-    Ok(moment.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
+    Ok(moment.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string())
 }
 
 /// Local time to UTC: an ambiguous
 /// time (the hour repeated when clocks go back) is the first one; a time that
 /// does not exist (skipped when clocks go forward) uses the offset before
 /// the change.
-fn local_to_utc(naive: NaiveDateTime) -> Option<DateTime<Utc>> {
-    match Local.from_local_datetime(&naive) {
-        LocalResult::Single(moment) => Some(moment.with_timezone(&Utc)),
-        LocalResult::Ambiguous(first, _) => Some(first.with_timezone(&Utc)),
-        LocalResult::None => {
-            let before = naive.checked_sub_signed(chrono::Duration::hours(3))?;
-            let offset = match Local.from_local_datetime(&before) {
-                LocalResult::Single(m) | LocalResult::Ambiguous(m, _) => m.offset().fix(),
-                LocalResult::None => return None,
-            };
-            offset
-                .from_local_datetime(&naive)
-                .single()
-                .map(|m| m.with_timezone(&Utc))
-        }
-    }
+fn local_to_utc(naive: DateTime, zone: &TimeZone) -> Option<jiff::Timestamp> {
+    // jiff's "compatible" rule is exactly this: earlier on a fold, the
+    // offset before the change on a gap.
+    zone.to_ambiguous_timestamp(naive).compatible().ok()
 }
 
 enum Parsed {
-    WithZone(DateTime<FixedOffset>),
-    Naive(NaiveDateTime),
+    WithZone(ZonedDateTime),
+    Naive(DateTime),
 }
 
 /// An ISO-8601 time: a date (`2026-11-04`,
@@ -151,25 +138,25 @@ fn parse_iso(text: &str) -> Option<Parsed> {
     }
     let (date, rest) = parse_date(text)?;
     if rest.is_empty() {
-        return Some(Parsed::Naive(date.and_time(NaiveTime::MIN)));
+        return Some(Parsed::Naive(date.to_datetime(Time::MIN)));
     }
     // Any single character separates the date and the time.
     let rest = &rest[1..];
     let zone_at = rest.find(['Z', 'z', '+', '-']).unwrap_or(rest.len());
     let (time_text, zone_text) = rest.split_at(zone_at);
     let time = parse_time(time_text)?;
-    let naive = date.and_time(time);
+    let naive = date.to_datetime(time);
     if zone_text.is_empty() {
         return Some(Parsed::Naive(naive));
     }
     let offset = parse_zone(zone_text)?;
-    offset
-        .from_local_datetime(&naive)
-        .single()
-        .map(Parsed::WithZone)
+    let moment = offset.to_timestamp(naive).ok()?;
+    Some(Parsed::WithZone(
+        moment.to_zoned_datetime(TimeZone::fixed(offset)),
+    ))
 }
 
-fn parse_date(text: &str) -> Option<(NaiveDate, &str)> {
+fn parse_date(text: &str) -> Option<(Date, &str)> {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let num = |s: &str| -> Option<u32> { digits(s).then(|| s.parse().ok()).flatten() };
     let bytes = text.as_bytes();
@@ -190,8 +177,10 @@ fn parse_date(text: &str) -> Option<(NaiveDate, &str)> {
                 None => (week, 1, 7),
             }
         };
-        let weekday = chrono::Weekday::try_from(u8::try_from(day.checked_sub(1)?).ok()?).ok()?;
-        let date = NaiveDate::from_isoywd_opt(year, week, weekday)?;
+        let weekday = Weekday::from_monday_one_offset(i8::try_from(day).ok()?).ok()?;
+        let date = ISOWeekDate::new(i16::try_from(year).ok()?, i8::try_from(week).ok()?, weekday)
+            .ok()?
+            .date();
         return Some((date, &text[used..]));
     }
     // 2026-11-04 or 20261104.
@@ -213,11 +202,16 @@ fn parse_date(text: &str) -> Option<(NaiveDate, &str)> {
             8,
         )
     };
-    let date = NaiveDate::from_ymd_opt(year as i32, month, day)?;
+    let date = Date::new(
+        i16::try_from(year).ok()?,
+        i8::try_from(month).ok()?,
+        i8::try_from(day).ok()?,
+    )
+    .ok()?;
     Some((date, &text[used..]))
 }
 
-fn parse_time(text: &str) -> Option<NaiveTime> {
+fn parse_time(text: &str) -> Option<Time> {
     let (main, fraction) = match text.find(['.', ',']) {
         Some(at) => (&text[..at], Some(&text[at + 1..])),
         None => (text, None),
@@ -233,7 +227,7 @@ fn parse_time(text: &str) -> Option<NaiveTime> {
     if parts.is_empty() || parts.len() > 3 || parts.iter().any(|p| p.len() != 2) {
         return None;
     }
-    let field = |i: usize| -> Option<u32> {
+    let field = |i: usize| -> Option<i8> {
         match parts.get(i) {
             Some(p) if p.bytes().all(|b| b.is_ascii_digit()) => p.parse().ok(),
             Some(_) => None,
@@ -252,16 +246,16 @@ fn parse_time(text: &str) -> Option<NaiveTime> {
             {
                 return None;
             }
-            let micros: u32 = format!("{f:0<6}")[..6].parse().ok()?;
+            let micros: i32 = format!("{f:0<6}")[..6].parse().ok()?;
             micros * 1_000
         }
     };
-    NaiveTime::from_hms_nano_opt(hour, minute, second, nanos)
+    Time::new(hour, minute, second, nanos).ok()
 }
 
-fn parse_zone(text: &str) -> Option<FixedOffset> {
+fn parse_zone(text: &str) -> Option<Offset> {
     if text.eq_ignore_ascii_case("z") {
-        return FixedOffset::east_opt(0);
+        return Some(Offset::UTC);
     }
     let sign = match text.as_bytes().first()? {
         b'+' => 1,
@@ -269,14 +263,15 @@ fn parse_zone(text: &str) -> Option<FixedOffset> {
         _ => return None,
     };
     let time = parse_time(&text[1..])?;
-    if time.nanosecond() != 0 {
+    if time.subsec_nanosecond() != 0 {
         return None;
     }
-    let seconds = (time.hour() * 3600 + time.minute() * 60 + time.second()) as i32;
+    let seconds =
+        i32::from(time.hour()) * 3600 + i32::from(time.minute()) * 60 + i32::from(time.second());
     if seconds >= 24 * 3600 {
         return None;
     }
-    FixedOffset::east_opt(sign * seconds)
+    Offset::from_seconds(sign * seconds).ok()
 }
 
 #[cfg(test)]
@@ -310,6 +305,20 @@ mod tests {
         ] {
             assert_eq!(moment_for_sql(input, "after").unwrap(), want, "{input}");
         }
+    }
+
+    #[test]
+    fn local_times_around_clock_changes() {
+        let amsterdam = TimeZone::get("Europe/Amsterdam").unwrap();
+        let utc = |text: &str| {
+            let naive: DateTime = text.parse().unwrap();
+            local_to_utc(naive, &amsterdam).unwrap().to_string()
+        };
+        assert_eq!(utc("2026-11-04T21:00:00"), "2026-11-04T20:00:00Z");
+        // Clocks go forward at 02:00 to 03:00: 02:30 does not exist.
+        assert_eq!(utc("2026-03-29T02:30:00"), "2026-03-29T01:30:00Z");
+        // Clocks go back at 03:00 to 02:00: 02:30 happens twice.
+        assert_eq!(utc("2026-10-25T02:30:00"), "2026-10-25T00:30:00Z");
     }
 
     #[test]

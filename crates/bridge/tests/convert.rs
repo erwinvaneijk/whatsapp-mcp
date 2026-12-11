@@ -2,7 +2,6 @@
 //! from the Go bridge's tests, so new messages are stored with the same text
 //! as the ones already in messages.db.
 
-use chrono::TimeZone;
 use whatsapp_mcp_bridge::convert::{media, quoted_message_id, text_content};
 use whatsapp_rust::prelude::wa;
 use whatsapp_rust::prelude::wa::message::protocol_message::Type as ProtocolType;
@@ -368,10 +367,11 @@ fn enveloped_image_keeps_its_attachment() {
         }))
         .into(),
     });
-    let now = chrono::Local
-        .with_ymd_and_hms(2026, 11, 4, 22, 0, 52)
+    let now = jiff::civil::date(2026, 11, 4)
+        .at(22, 0, 52, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
         .unwrap();
-    let m = media(&msg, now);
+    let m = media(&msg, &now);
     assert_eq!(m.media_type, "image");
     assert_eq!(m.file_length, 213_903);
     assert_eq!(m.filename, "image_20261104_220052.jpg");
@@ -379,21 +379,25 @@ fn enveloped_image_keeps_its_attachment() {
 
 #[test]
 fn media_file_names() {
-    let now = chrono::Local
-        .with_ymd_and_hms(2026, 11, 4, 22, 0, 52)
+    let now = jiff::civil::date(2026, 11, 4)
+        .at(22, 0, 52, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
         .unwrap();
     let doc = |name: Option<String>| {
         make!(wa::Message {
             document_message: make!(DocumentMessage { file_name: name }).into(),
         })
     };
-    assert_eq!(media(&doc(s("contract.pdf")), now).filename, "contract.pdf");
-    assert_eq!(media(&doc(None), now).filename, "document_20261104_220052");
+    assert_eq!(
+        media(&doc(s("contract.pdf")), &now).filename,
+        "contract.pdf"
+    );
+    assert_eq!(media(&doc(None), &now).filename, "document_20261104_220052");
     let audio = make!(wa::Message {
         audio_message: AudioMessage::default().into(),
     });
-    assert_eq!(media(&audio, now).filename, "audio_20261104_220052.ogg");
-    assert_eq!(media(&conversation("hi"), now).media_type, "");
+    assert_eq!(media(&audio, &now).filename, "audio_20261104_220052.ogg");
+    assert_eq!(media(&conversation("hi"), &now).media_type, "");
 }
 
 /// A reply stores the ID of the message it quotes, for text, media, sticker

@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, FixedOffset, Local};
+use jiff::{SignedDuration, ZonedDateTime};
 use whatsapp_mcp_store::{NewMessage, Result as StoreResult, Writer, ensure_private_file};
 use whatsapp_rust::prelude::wa;
 use whatsapp_rust::prelude::wa::message::{
@@ -351,9 +351,9 @@ pub fn sent_message(
     chat_jid: &str,
     own_user: &str,
     msg: &wa::Message,
-    now: DateTime<Local>,
+    now: &ZonedDateTime,
 ) -> NewMessage {
-    receive::live_message(id, chat_jid, own_user, now.to_utc(), true, msg, now)
+    receive::live_message(id, chat_jid, own_user, now.timestamp(), true, msg, now)
 }
 
 /// A sender from `messages.db` as a JID. History sync stores the full JID;
@@ -412,15 +412,15 @@ pub enum SenderError {
 /// made later than this after the message (WA Web's
 /// `message_edit_window_duration_seconds`), so the bridge refuses it rather
 /// than report an edit nobody sees.
-pub const EDIT_WINDOW: chrono::TimeDelta = chrono::TimeDelta::minutes(20);
+pub const EDIT_WINDOW: SignedDuration = SignedDuration::from_mins(20);
 
 /// Why a stored message cannot be edited now; `None` when it can. `from_me`
 /// and `media_type` are as stored, `sent` the stored time.
 pub fn edit_refusal(
     from_me: bool,
     media_type: &str,
-    sent: Option<DateTime<FixedOffset>>,
-    now: DateTime<Local>,
+    sent: Option<ZonedDateTime>,
+    now: &ZonedDateTime,
 ) -> Option<&'static str> {
     if !from_me {
         return Some("Only your own messages can be edited");
@@ -429,7 +429,7 @@ pub fn edit_refusal(
         return Some("Only text messages can be edited");
     }
     match sent {
-        Some(sent) if now.fixed_offset() - sent < EDIT_WINDOW => None,
+        Some(sent) if now.duration_since(&sent) < EDIT_WINDOW => None,
         Some(_) => Some(
             "This message is too old to edit: WhatsApp allows edits for 20 minutes after sending",
         ),
