@@ -114,7 +114,14 @@
 
         "react_to_message-add": {"tool": "react_to_message", "args": {"message_id": "3EB0A0000000000000000004", "chat_jid": "31600000001@s.whatsapp.net", "emoji": "❤️"}},
         "react_to_message-remove": {"tool": "react_to_message", "args": {"message_id": "3EB0A0000000000000000004", "chat_jid": "31600000001@s.whatsapp.net", "emoji": ""}},
-        "react_to_message-no-id": {"tool": "react_to_message", "args": {"message_id": "", "chat_jid": "31600000001@s.whatsapp.net", "emoji": "👍"}}
+        "react_to_message-no-id": {"tool": "react_to_message", "args": {"message_id": "", "chat_jid": "31600000001@s.whatsapp.net", "emoji": "👍"}},
+
+        "edit_message-ok": {"tool": "edit_message", "args": {"message_id": "3EB0A0000000000000000005", "chat_jid": "31600000001@s.whatsapp.net", "new_message": "Looks great, thanks!"}},
+        "edit_message-too-old": {"tool": "edit_message", "args": {"message_id": "3EB0A0000000000000000002", "chat_jid": "31600000001@s.whatsapp.net", "new_message": "15:00"}, "bridge": {"status": 500, "json": {"success": false, "message": "This message is too old to edit: WhatsApp allows edits for 20 minutes after sending"}}},
+        "edit_message-no-text": {"tool": "edit_message", "args": {"message_id": "3EB0A0000000000000000005", "chat_jid": "31600000001@s.whatsapp.net", "new_message": ""}},
+        "delete_message-ok": {"tool": "delete_message", "args": {"message_id": "3EB0A0000000000000000005", "chat_jid": "31600000001@s.whatsapp.net"}},
+        "delete_message-not-mine": {"tool": "delete_message", "args": {"message_id": "3EB0A0000000000000000001", "chat_jid": "31600000001@s.whatsapp.net"}, "bridge": {"status": 500, "json": {"success": false, "message": "Only your own messages can be deleted, or someone else's in a group where you are an admin"}}},
+        "delete_message-no-id": {"tool": "delete_message", "args": {"message_id": "", "chat_jid": "31600000001@s.whatsapp.net"}}
       }
     },
     "read_only_default": {
@@ -182,6 +189,8 @@
       "cases": {
         "send_message-text": {"tool": "send_message", "args": {"recipient": "31600000001", "message": "lost"}},
         "react_to_message-add": {"tool": "react_to_message", "args": {"message_id": "3EB0A0000000000000000004", "chat_jid": "31600000001@s.whatsapp.net", "emoji": "👍"}},
+        "edit_message-ok": {"tool": "edit_message", "args": {"message_id": "3EB0A0000000000000000005", "chat_jid": "31600000001@s.whatsapp.net", "new_message": "lost"}},
+        "delete_message-ok": {"tool": "delete_message", "args": {"message_id": "3EB0A0000000000000000005", "chat_jid": "31600000001@s.whatsapp.net"}},
         "download_media-ok": {"tool": "download_media", "args": {"message_id": "3EB0A0000000000000000004", "chat_jid": "31600000001@s.whatsapp.net"}},
         "get_group_info-members": {"tool": "get_group_info", "args": {"chat_jid": "120363000000000001@g.us"}}
       }

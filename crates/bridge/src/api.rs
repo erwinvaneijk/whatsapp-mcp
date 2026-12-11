@@ -1,6 +1,7 @@
-//! The bridge's local API: `POST /api/send`, `/api/react`, `/api/download`
-//! and `/api/group` on `127.0.0.1:8080` (docs/archive/rust-1.0/interface.md,
-//! section 3; `/api/group` came later, issue #109). Its only client is `whatsapp-mcp serve`, so requests are read
+//! The bridge's local API: `POST /api/send`, `/api/react`, `/api/download`,
+//! `/api/group`, `/api/edit` and `/api/delete` on `127.0.0.1:8080`
+//! (docs/archive/rust-1.0/interface.md, section 3; `/api/group` came later,
+//! issue #109, and `/api/edit` and `/api/delete` after it, issue #128). Its only client is `whatsapp-mcp serve`, so requests are read
 //! strictly: exact field names, no unknown fields, nothing after the JSON.
 //! WhatsApp sits behind the [`Backend`] trait, so everything here is tested
 //! without a connection.
@@ -78,14 +79,32 @@ pub struct GroupMember {
 /// What the API needs from WhatsApp. The bridge implements it with
 /// whatsapp-rust; tests use a fake.
 pub trait Backend: Send + Sync + 'static {
-    /// Sends a message; the flag and text for the answer.
-    fn send(&self, request: SendRequest) -> impl Future<Output = (bool, String)> + Send;
+    /// Sends a message; the flag and text for the answer, and the sent
+    /// message's ID when it was sent.
+    fn send(
+        &self,
+        request: SendRequest,
+    ) -> impl Future<Output = (bool, String, Option<String>)> + Send;
     /// Adds a reaction, or removes it when `emoji` is empty.
     fn react(
         &self,
         message_id: String,
         chat_jid: String,
         emoji: String,
+    ) -> impl Future<Output = (bool, String)> + Send;
+    /// Replaces the text of one of my own text messages.
+    fn edit(
+        &self,
+        message_id: String,
+        chat_jid: String,
+        message: String,
+    ) -> impl Future<Output = (bool, String)> + Send;
+    /// Deletes a message for everyone: my own, or someone else's in a
+    /// group where I am an admin.
+    fn delete(
+        &self,
+        message_id: String,
+        chat_jid: String,
     ) -> impl Future<Output = (bool, String)> + Send;
     /// Downloads a message's media; the reason when that fails.
     fn download(
@@ -143,7 +162,12 @@ impl<B: Backend> Api<B> {
         let path = request.uri().path().to_string();
         if !matches!(
             path.as_str(),
-            "/api/send" | "/api/react" | "/api/download" | "/api/group"
+            "/api/send"
+                | "/api/react"
+                | "/api/download"
+                | "/api/group"
+                | "/api/edit"
+                | "/api/delete"
         ) {
             return text(StatusCode::NOT_FOUND, "Not found");
         }
@@ -172,6 +196,8 @@ impl<B: Backend> Api<B> {
         match path.as_str() {
             "/api/send" => self.send(&body).await,
             "/api/react" => self.react(&body).await,
+            "/api/edit" => self.edit(&body).await,
+            "/api/delete" => self.delete(&body).await,
             "/api/group" => self.group(&body).await,
             _ => self.download(&body).await,
         }
@@ -203,14 +229,21 @@ impl<B: Backend> Api<B> {
         if let Some(refusal) = self.refuse_if_not_allowed(&recipient) {
             return refusal;
         }
-        let (success, message) = self.backend.send(request).await;
+        let (success, message, message_id) = self.backend.send(request).await;
         log::line(&log::result_line(
             "Message sent",
             success,
             &message,
             self.log_content,
         ));
-        status_json(success, &Status { success, message })
+        status_json(
+            success,
+            &SendStatus {
+                success,
+                message,
+                message_id,
+            },
+        )
     }
 
     async fn react(&self, body: &[u8]) -> Answer {
@@ -249,6 +282,83 @@ impl<B: Backend> Api<B> {
         let (success, message) = self.backend.react(message_id, chat_jid, emoji).await;
         log::line(&log::result_line(
             "Reaction sent",
+            success,
+            &message,
+            self.log_content,
+        ));
+        status_json(success, &Status { success, message })
+    }
+
+    async fn edit(&self, body: &[u8]) -> Answer {
+        let EditRequest {
+            message_id,
+            chat_jid,
+            message,
+        } = match parse(body) {
+            Ok(request) => request,
+            Err(reason) => return invalid_request(&reason),
+        };
+        if message_id.is_empty() || chat_jid.is_empty() || message.is_empty() {
+            return text(
+                StatusCode::BAD_REQUEST,
+                "message_id, chat_jid and message are required",
+            );
+        }
+        if self.log_content {
+            log::line(&format!(
+                "Received request to edit message {} {}",
+                log::clean(&message_id),
+                log::clean(&message)
+            ));
+        } else {
+            log::line(&format!(
+                "Received request to edit message {}",
+                log::clean(&message_id)
+            ));
+        }
+        let Ok(chat) = Jid::parse(&chat_jid) else {
+            return text(StatusCode::BAD_REQUEST, "Invalid chat_jid");
+        };
+        if let Some(refusal) = self.refuse_if_not_allowed(&chat) {
+            return refusal;
+        }
+        let (success, message) = self.backend.edit(message_id, chat_jid, message).await;
+        log::line(&log::result_line(
+            "Message edited",
+            success,
+            &message,
+            self.log_content,
+        ));
+        status_json(success, &Status { success, message })
+    }
+
+    async fn delete(&self, body: &[u8]) -> Answer {
+        let DownloadRequest {
+            message_id,
+            chat_jid,
+        } = match parse(body) {
+            Ok(request) => request,
+            Err(reason) => return invalid_request(&reason),
+        };
+        if message_id.is_empty() || chat_jid.is_empty() {
+            return text(
+                StatusCode::BAD_REQUEST,
+                "message_id and chat_jid are required",
+            );
+        }
+        log::line(&format!(
+            "Received request to delete message {}",
+            log::clean(&message_id)
+        ));
+        let Ok(chat) = Jid::parse(&chat_jid) else {
+            return text(StatusCode::BAD_REQUEST, "Invalid chat_jid");
+        };
+        if let Some(refusal) = self.refuse_if_not_allowed(&chat) {
+            return refusal;
+        }
+        let (success, message) = self.backend.delete(message_id, chat_jid).await;
+        log::line(&log::result_line(
+            "Message deleted",
             success,
             &message,
             self.log_content,
@@ -426,6 +536,14 @@ struct Status {
 }
 
 #[derive(Serialize)]
+struct SendStatus {
+    success: bool,
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message_id: Option<String>,
+}
+
+#[derive(Serialize)]
 struct DownloadStatus {
     success: bool,
     message: String,
@@ -459,7 +577,17 @@ struct ReactRequest {
     emoji: String,
 }
 
-/// What `/api/download` asks for. Missing fields are empty.
+/// What `/api/edit` asks for. Missing fields are empty.
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct EditRequest {
+    message_id: String,
+    chat_jid: String,
+    /// The new text.
+    message: String,
+}
+
+/// What `/api/download` and `/api/delete` ask for. Missing fields are empty.
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct DownloadRequest {

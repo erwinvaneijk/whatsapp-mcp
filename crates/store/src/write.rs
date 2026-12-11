@@ -251,6 +251,22 @@ impl Writer {
             .optional()
     }
 
+    /// When a stored message was sent, as stored; `None` when the message
+    /// is not stored in this chat or its time cannot be read.
+    pub fn message_time(&self, id: &str, chat_jid: &str) -> Result<Option<DateTime<FixedOffset>>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT timestamp FROM messages WHERE id = ? AND chat_jid = ?",
+                params![id, chat_jid],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .and_then(|text| crate::Timestamp::parse_stored(&text))
+            .map(|t| t.0))
+    }
+
     /// The file names of the other messages in a chat that have one. Names
     /// are made from the receive time to the second, so two photos sent
     /// together share one.

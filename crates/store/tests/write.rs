@@ -600,6 +600,11 @@ fn message_sender_and_shared_file_names() {
         })
     );
     assert_eq!(writer.message_sender("A", "other@g.us").unwrap(), None);
+    assert_eq!(
+        writer.message_time("A", chat).unwrap(),
+        Some(time("2026-11-04T22:00:52+01:00"))
+    );
+    assert_eq!(writer.message_time("A", "other@g.us").unwrap(), None);
     assert!(writer.other_filenames(chat, "A").unwrap().is_empty());
     writer
         .store_message(&photo("B", "31600000009", true))

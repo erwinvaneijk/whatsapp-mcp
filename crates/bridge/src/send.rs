@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, FixedOffset, Local};
 use whatsapp_mcp_store::{NewMessage, Result as StoreResult, Writer, ensure_private_file};
 use whatsapp_rust::prelude::wa;
 use whatsapp_rust::prelude::wa::message::{
@@ -321,6 +321,28 @@ pub fn outgoing_chat_jid(writer: &Writer, recipient: &Jid) -> StoreResult<String
     Ok(own)
 }
 
+/// The chat a stored message is in: `chat` as given, or the contact's other
+/// ID (phone number or LID), since [`outgoing_chat_jid`] and received
+/// messages may store it under either. `None` when it is in neither.
+pub fn stored_chat_jid(
+    writer: &Writer,
+    message_id: &str,
+    chat: &Jid,
+) -> StoreResult<Option<String>> {
+    let chat = chat.to_non_ad();
+    let given = chat.to_string();
+    if writer.message_sender(message_id, &given)?.is_some() {
+        return Ok(Some(given));
+    }
+    if let Some(other) = receive::counterpart(writer, &chat)? {
+        let other = other.to_string();
+        if writer.message_sender(message_id, &other)?.is_some() {
+            return Ok(Some(other));
+        }
+    }
+    Ok(None)
+}
+
 /// A sent message as stored: from me, sent by my own number (`own_user`),
 /// with the text, media and reply taken from the message as sent, the same
 /// way as for a received one.
@@ -384,6 +406,37 @@ pub enum SenderError {
     NotFound,
     Store(String),
     Sender(String),
+}
+
+/// How long after sending a message can be edited. WhatsApp drops an edit
+/// made later than this after the message (WA Web's
+/// `message_edit_window_duration_seconds`), so the bridge refuses it rather
+/// than report an edit nobody sees.
+pub const EDIT_WINDOW: chrono::TimeDelta = chrono::TimeDelta::minutes(20);
+
+/// Why a stored message cannot be edited now; `None` when it can. `from_me`
+/// and `media_type` are as stored, `sent` the stored time.
+pub fn edit_refusal(
+    from_me: bool,
+    media_type: &str,
+    sent: Option<DateTime<FixedOffset>>,
+    now: DateTime<Local>,
+) -> Option<&'static str> {
+    if !from_me {
+        return Some("Only your own messages can be edited");
+    }
+    if !media_type.is_empty() {
+        return Some("Only text messages can be edited");
+    }
+    match sent {
+        Some(sent) if now.fixed_offset() - sent < EDIT_WINDOW => None,
+        Some(_) => Some(
+            "This message is too old to edit: WhatsApp allows edits for 20 minutes after sending",
+        ),
+        None => {
+            Some("The stored message has no readable time, so the edit window cannot be checked")
+        }
+    }
 }
 
 /// A sender-supplied file name as one plain path component.

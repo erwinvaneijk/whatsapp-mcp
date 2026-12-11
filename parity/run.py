@@ -39,8 +39,20 @@ SERVERS = {
 
 # Default fake-bridge answers, per API path, when a case does not set one.
 DEFAULT_BRIDGE_RESPONSES = {
-    "/api/send": {"status": 200, "json": {"success": True, "message": "Message sent"}},
+    "/api/send": {
+        "status": 200,
+        "json": {
+            "success": True,
+            "message": "Message sent",
+            "message_id": "3EB0C0FFEE0000000000000001",
+        },
+    },
     "/api/react": {"status": 200, "json": {"success": True, "message": "Reaction sent"}},
+    "/api/edit": {"status": 200, "json": {"success": True, "message": "Message edited"}},
+    "/api/delete": {
+        "status": 200,
+        "json": {"success": True, "message": "Message deleted for everyone"},
+    },
     "/api/download": {
         "status": 500,
         "json": {"success": False, "message": "Failed to download media: no media"},

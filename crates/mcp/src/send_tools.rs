@@ -1,5 +1,6 @@
 //! The tools that go through the bridge: send_message, send_file,
-//! send_audio_message, react_to_message and download_media. They check
+//! send_audio_message, react_to_message, edit_message, delete_message and
+//! download_media. They check
 //! their arguments, post to the bridge, and turn its answer into the tool
 //! result; a failure gives the bridge's reason.
 
@@ -30,6 +31,8 @@ pub fn call(
         "send_file" => send_file(ctx, args),
         "send_audio_message" => send_audio_message(ctx, args),
         "react_to_message" => react_to_message(ctx, args),
+        "edit_message" => edit_message(ctx, args),
+        "delete_message" => delete_message(ctx, args),
         "download_media" => download_media(ctx, args),
         _ => return None,
     })
@@ -37,6 +40,30 @@ pub fn call(
 
 fn status(success: bool, message: impl Into<String>) -> Result<Output, ToolError> {
     Output::object(&json!({ "success": success, "message": message.into() }))
+}
+
+/// The result of a send, with the sent message's ID when the bridge gave
+/// it, so the message can be edited, deleted or replied to.
+fn sent_status(answer: Answer) -> Result<Output, ToolError> {
+    let id = match &answer {
+        Answer::Reply {
+            status: 200,
+            json: Some(json),
+            ..
+        } => json
+            .get("message_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string),
+        _ => None,
+    };
+    let (success, message) = send_result(answer, "message");
+    match id.filter(|_| success) {
+        Some(id) => {
+            Output::object(&json!({ "success": true, "message": message, "message_id": id }))
+        }
+        None => status(success, message),
+    }
 }
 
 fn send_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolError> {
@@ -61,8 +88,7 @@ fn send_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolEr
     if let Some(mentions) = mentions.filter(|m| !m.is_empty()) {
         payload.insert("mentions".into(), mentions.into());
     }
-    let (success, message) = send_result(ctx.bridge.post("send", &payload.into()), "message");
-    status(success, message)
+    sent_status(ctx.bridge.post("send", &payload.into()))
 }
 
 fn send_file(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolError> {
@@ -74,8 +100,7 @@ fn send_file(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolError
     }
     // The bridge uses "message" as the caption for images, videos and documents.
     let payload = json!({ "recipient": recipient, "media_path": media_path, "message": caption });
-    let (success, message) = send_result(ctx.bridge.post("send", &payload), "message");
-    status(success, message)
+    sent_status(ctx.bridge.post("send", &payload))
 }
 
 fn send_audio_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolError> {
@@ -106,10 +131,10 @@ fn send_audio_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, 
         None => media_path,
     };
     let payload = json!({ "recipient": recipient, "media_path": path });
-    let (success, message) = send_result(ctx.bridge.post("send", &payload), "message");
+    let answer = ctx.bridge.post("send", &payload);
     // Dropping the temporary file removes it; that cannot change the result.
     drop(converted);
-    status(success, message)
+    sent_status(answer)
 }
 
 fn react_to_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolError> {
@@ -124,6 +149,38 @@ fn react_to_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, To
     }
     let payload = json!({ "message_id": message_id, "chat_jid": chat_jid, "emoji": emoji });
     let (success, message) = send_result(ctx.bridge.post("react", &payload), "reaction");
+    status(success, message)
+}
+
+fn edit_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolError> {
+    let message_id = args.string("message_id")?;
+    let chat_jid = args.string("chat_jid")?;
+    let new_message = args.string("new_message")?;
+    if message_id.is_empty() {
+        return status(false, "Message ID must be provided");
+    }
+    if chat_jid.is_empty() {
+        return status(false, "Chat JID must be provided");
+    }
+    if new_message.is_empty() {
+        return status(false, "New message text must be provided");
+    }
+    let payload = json!({ "message_id": message_id, "chat_jid": chat_jid, "message": new_message });
+    let (success, message) = send_result(ctx.bridge.post("edit", &payload), "edit");
+    status(success, message)
+}
+
+fn delete_message(ctx: &SendContext<'_>, args: &Args<'_>) -> Result<Output, ToolError> {
+    let message_id = args.string("message_id")?;
+    let chat_jid = args.string("chat_jid")?;
+    if message_id.is_empty() {
+        return status(false, "Message ID must be provided");
+    }
+    if chat_jid.is_empty() {
+        return status(false, "Chat JID must be provided");
+    }
+    let payload = json!({ "message_id": message_id, "chat_jid": chat_jid });
+    let (success, message) = send_result(ctx.bridge.post("delete", &payload), "deletion");
     status(success, message)
 }
 
@@ -264,7 +321,7 @@ fn convert_to_opus_ogg(input: &str, dir: &str) -> Result<tempfile::TempPath, Str
     Ok(file)
 }
 
-/// The success flag and message for a send or reaction.
+/// The success flag and message for a send, reaction, edit or deletion.
 fn send_result(answer: Answer, what: &str) -> (bool, String) {
     match answer {
         Answer::Reply {
