@@ -261,9 +261,9 @@ pub struct Media {
 
 /// The media in a message. File names other than a document's are made up
 /// from `now` (`image_20261104_220052.jpg`).
-pub fn media(msg: &wa::Message, now: chrono::DateTime<chrono::Local>) -> Media {
+pub fn media(msg: &wa::Message, now: &jiff::ZonedDateTime) -> Media {
     let msg = unwrap(msg);
-    let stamp = now.format("%Y%m%d_%H%M%S");
+    let stamp = now.strftime("%Y%m%d_%H%M%S");
     macro_rules! media_of {
         ($m:expr, $kind:expr, $name:expr) => {
             Media {

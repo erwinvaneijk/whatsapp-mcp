@@ -268,7 +268,7 @@ fn merge_windows(windows: Vec<Vec<Message>>) -> Vec<Message> {
         let mut seen = HashSet::new();
         target.retain(|m| seen.insert(key(m)));
         // Stable: messages with the same time keep their order.
-        target.sort_by_key(|m| m.timestamp.0);
+        target.sort_by_key(|m| m.timestamp.0.timestamp());
     }
     merged.into_iter().flatten().collect()
 }

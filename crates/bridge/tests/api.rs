@@ -26,14 +26,37 @@ struct Fake {
 }
 
 impl Backend for Fake {
-    async fn send(&self, request: SendRequest) -> (bool, String) {
+    async fn send(&self, request: SendRequest) -> (bool, String, Option<String>) {
         self.calls.lock().unwrap().push("send".into());
         self.sent.lock().unwrap().push(request);
         if self.fail {
-            (false, "Error sending message: not connected".into())
+            (false, "Error sending message: not connected".into(), None)
         } else {
-            (true, "Message sent to Maria".into())
+            (
+                true,
+                "Message sent to Maria".into(),
+                Some("3EB0SENT".into()),
+            )
         }
+    }
+
+    async fn edit(&self, id: String, chat: String, message: String) -> (bool, String) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("edit {id} {chat} {message}"));
+        if id == "OLD" {
+            return (false, "This message is too old to edit".into());
+        }
+        (true, "Message edited".into())
+    }
+
+    async fn delete(&self, id: String, chat: String) -> (bool, String) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("delete {id} {chat}"));
+        (true, "Message deleted for everyone".into())
     }
 
     async fn react(&self, _id: String, _chat: String, emoji: String) -> (bool, String) {
@@ -296,6 +319,26 @@ async fn plain_text_errors() {
             "chat_jid is not a group: it must end in @g.us",
         ),
         ("/api/group", r#"{"chat_jid":"@g.us"}"#, "Invalid chat_jid"),
+        (
+            "/api/edit",
+            r#"{"message_id":"M1","chat_jid":"c@s.whatsapp.net"}"#,
+            "message_id, chat_jid and message are required",
+        ),
+        (
+            "/api/edit",
+            r#"{"message_id":"M1","chat_jid":"1:x@s.whatsapp.net","message":"x"}"#,
+            "Invalid chat_jid",
+        ),
+        (
+            "/api/delete",
+            r#"{"chat_jid":"c@s.whatsapp.net"}"#,
+            "message_id and chat_jid are required",
+        ),
+        (
+            "/api/delete",
+            r#"{"message_id":"M1","chat_jid":"1:x@s.whatsapp.net"}"#,
+            "Invalid chat_jid",
+        ),
     ] {
         let r = post(&a, path, body).await;
         assert_eq!(
@@ -438,7 +481,51 @@ async fn json_answers() {
     assert_eq!(r.content_type, "application/json");
     assert_eq!(
         r.body,
-        "{\"success\":true,\"message\":\"Message sent to Maria\"}\n"
+        "{\"success\":true,\"message\":\"Message sent to Maria\",\"message_id\":\"3EB0SENT\"}\n"
+    );
+    let r = post(
+        &a,
+        "/api/edit",
+        r#"{"message_id":"M1","chat_jid":"c@s.whatsapp.net","message":"fixed"}"#,
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body.as_str()),
+        (200, "{\"success\":true,\"message\":\"Message edited\"}\n")
+    );
+    let r = post(
+        &a,
+        "/api/edit",
+        r#"{"message_id":"OLD","chat_jid":"c@s.whatsapp.net","message":"fixed"}"#,
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body.as_str()),
+        (
+            500,
+            "{\"success\":false,\"message\":\"This message is too old to edit\"}\n"
+        )
+    );
+    let r = post(
+        &a,
+        "/api/delete",
+        r#"{"message_id":"M1","chat_jid":"c@s.whatsapp.net"}"#,
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body.as_str()),
+        (
+            200,
+            "{\"success\":true,\"message\":\"Message deleted for everyone\"}\n"
+        )
+    );
+    assert_eq!(
+        a.backend.calls.lock().unwrap()[1..],
+        [
+            "edit M1 c@s.whatsapp.net fixed",
+            "edit OLD c@s.whatsapp.net fixed",
+            "delete M1 c@s.whatsapp.net"
+        ]
     );
     let r = post(
         &a,
@@ -536,6 +623,14 @@ async fn without_full_control_nothing_is_sent() {
             "/api/react",
             r#"{"message_id":"M1","chat_jid":"31612345678@s.whatsapp.net","emoji":"👍"}"#,
         ),
+        (
+            "/api/edit",
+            r#"{"message_id":"M1","chat_jid":"31612345678@s.whatsapp.net","message":"x"}"#,
+        ),
+        (
+            "/api/delete",
+            r#"{"message_id":"M1","chat_jid":"31612345678@s.whatsapp.net"}"#,
+        ),
     ] {
         let r = post(&a, path, body).await;
         assert_eq!(r.status, 403, "{path} {body}");
@@ -604,6 +699,14 @@ async fn unlisted_chats_are_refused_before_sending() {
         (
             "/api/react",
             r#"{"message_id":"M1","chat_jid":"31699999999@s.whatsapp.net","emoji":"👍"}"#,
+        ),
+        (
+            "/api/edit",
+            r#"{"message_id":"M1","chat_jid":"31699999999@s.whatsapp.net","message":"x"}"#,
+        ),
+        (
+            "/api/delete",
+            r#"{"message_id":"M1","chat_jid":"120363000000000000@g.us"}"#,
         ),
     ] {
         let r = post(&a, path, body).await;
@@ -715,7 +818,9 @@ async fn serves_over_http() {
     stream.read_to_string(&mut answer).await.unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
     assert!(
-        answer.ends_with("{\"success\":true,\"message\":\"Message sent to Maria\"}\n"),
+        answer.ends_with(
+            "{\"success\":true,\"message\":\"Message sent to Maria\",\"message_id\":\"3EB0SENT\"}\n"
+        ),
         "{answer}"
     );
 }

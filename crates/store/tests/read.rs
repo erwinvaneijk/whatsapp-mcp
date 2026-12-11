@@ -1,11 +1,10 @@
 //! The read queries the MCP tools use, on small databases written with
 //! [`Writer`]. No names tables, so only stored chat names count.
 
-use chrono::{DateTime, FixedOffset};
 use whatsapp_mcp_store::{MessageFilter, NewMessage, Store, Writer};
 
-fn time(text: &str) -> DateTime<FixedOffset> {
-    DateTime::parse_from_rfc3339(text).unwrap()
+fn time(text: &str) -> jiff::ZonedDateTime {
+    whatsapp_mcp_store::Timestamp::parse_stored(text).unwrap().0
 }
 
 /// A store with these chats (JID, name), and nothing else.
@@ -14,7 +13,7 @@ fn store_with_chats(chats: &[(&str, &str)]) -> (tempfile::TempDir, Store) {
     let writer = Writer::open(dir.path()).unwrap();
     for (jid, name) in chats {
         writer
-            .store_chat(jid, name, time("2026-11-04T22:00:52+01:00"))
+            .store_chat(jid, name, &time("2026-11-04T22:00:52+01:00"))
             .unwrap();
     }
     drop(writer);
@@ -101,7 +100,7 @@ fn message_search_without_fts_takes_wildcards_literally() {
     let writer = Writer::open(dir.path()).unwrap();
     let now = time("2026-11-04T22:00:52+01:00");
     writer
-        .store_chat("31600000001@s.whatsapp.net", "Maria", now)
+        .store_chat("31600000001@s.whatsapp.net", "Maria", &now)
         .unwrap();
     for (id, content) in [
         ("M1", "100% sure"),
@@ -115,7 +114,7 @@ fn message_search_without_fts_takes_wildcards_literally() {
                 chat_jid: "31600000001@s.whatsapp.net".into(),
                 sender: "31600000001".into(),
                 content: content.into(),
-                timestamp: Some(now),
+                timestamp: Some(now.clone()),
                 ..Default::default()
             })
             .unwrap();
@@ -172,7 +171,7 @@ fn store_with_maria(dir: &std::path::Path, name: &str) {
         .store_chat(
             "31600000001@s.whatsapp.net",
             "",
-            time("2026-11-04T22:00:52+01:00"),
+            &time("2026-11-04T22:00:52+01:00"),
         )
         .unwrap();
     writer
@@ -231,7 +230,7 @@ fn a_recreated_database_is_noticed() {
         .store_chat(
             "31600000002@s.whatsapp.net",
             "Tom",
-            time("2026-11-04T22:00:52+01:00"),
+            &time("2026-11-04T22:00:52+01:00"),
         )
         .unwrap();
     drop(writer);

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, FixedOffset, Timelike};
+use jiff::ZonedDateTime;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Result;
@@ -22,7 +22,7 @@ pub struct NewMessage {
     pub chat_jid: String,
     pub sender: String,
     pub content: String,
-    pub timestamp: Option<DateTime<FixedOffset>>,
+    pub timestamp: Option<ZonedDateTime>,
     pub is_from_me: bool,
     pub media_type: String,
     pub filename: String,
@@ -104,7 +104,7 @@ impl Writer {
         &self,
         jid: &str,
         name: &str,
-        last_message_time: DateTime<FixedOffset>,
+        last_message_time: &ZonedDateTime,
     ) -> Result<()> {
         self.conn.execute(
             "INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)
@@ -116,7 +116,7 @@ impl Writer {
 		     THEN excluded.last_message_time
 		     ELSE chats.last_message_time
 		   END",
-            params![jid, name, stored_time(&last_message_time)],
+            params![jid, name, stored_time(last_message_time)],
         )?;
         Ok(())
     }
@@ -251,6 +251,22 @@ impl Writer {
             .optional()
     }
 
+    /// When a stored message was sent, as stored; `None` when the message
+    /// is not stored in this chat or its time cannot be read.
+    pub fn message_time(&self, id: &str, chat_jid: &str) -> Result<Option<ZonedDateTime>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT timestamp FROM messages WHERE id = ? AND chat_jid = ?",
+                params![id, chat_jid],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .and_then(|text| crate::Timestamp::parse_stored(&text))
+            .map(|t| t.0))
+    }
+
     /// The file names of the other messages in a chat that have one. Names
     /// are made from the receive time to the second, so two photos sent
     /// together share one.
@@ -341,15 +357,15 @@ const FTS_CLEAN: i64 = 1;
 /// A time as `messages.db` stores it, the form Go's SQLite driver wrote
 /// (`2006-01-02 15:04:05.999999999-07:00`): a fraction only when there is
 /// one, without trailing zeros.
-pub fn stored_time(moment: &DateTime<FixedOffset>) -> String {
-    let mut text = moment.format("%Y-%m-%d %H:%M:%S").to_string();
-    let nanos = moment.nanosecond() % 1_000_000_000;
+pub fn stored_time(moment: &ZonedDateTime) -> String {
+    let mut text = moment.strftime("%Y-%m-%d %H:%M:%S").to_string();
+    let nanos = moment.subsec_nanosecond();
     if nanos != 0 {
         let fraction = format!("{nanos:09}");
         text.push('.');
         text.push_str(fraction.trim_end_matches('0'));
     }
-    text.push_str(&moment.format("%:z").to_string());
+    text.push_str(&moment.strftime("%:z").to_string());
     text
 }
 

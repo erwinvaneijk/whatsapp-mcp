@@ -15,14 +15,26 @@ const TOKEN: &str = "tttttttttttttttttttttttttttttttt";
 struct Fake {
     sent: Mutex<Vec<SendRequest>>,
     reactions: Mutex<Vec<(String, String, String)>>,
+    edits: Mutex<Vec<(String, String, String)>>,
+    deletes: Mutex<Vec<(String, String)>>,
     downloads: Mutex<Vec<(String, String)>>,
     groups: Mutex<Vec<String>>,
 }
 
 impl Backend for Fake {
-    async fn send(&self, request: SendRequest) -> (bool, String) {
+    async fn send(&self, request: SendRequest) -> (bool, String, Option<String>) {
         self.sent.lock().unwrap().push(request);
-        (true, "Message sent".into())
+        (true, "Message sent".into(), Some("3EB0SENT".into()))
+    }
+
+    async fn edit(&self, id: String, chat: String, message: String) -> (bool, String) {
+        self.edits.lock().unwrap().push((id, chat, message));
+        (true, "Message edited".into())
+    }
+
+    async fn delete(&self, id: String, chat: String) -> (bool, String) {
+        self.deletes.lock().unwrap().push((id, chat));
+        (true, "Message deleted for everyone".into())
     }
 
     async fn react(&self, id: String, chat: String, emoji: String) -> (bool, String) {
@@ -192,6 +204,14 @@ fn every_bridge_tool_is_accepted_by_the_bridge() {
             "download_media",
             r#"{"message_id":"M1","chat_jid":"31612345678@s.whatsapp.net"}"#,
         ),
+        (
+            "edit_message",
+            r#"{"message_id":"M1","chat_jid":"31612345678@s.whatsapp.net","new_message":"fixed"}"#,
+        ),
+        (
+            "delete_message",
+            r#"{"message_id":"M1","chat_jid":"31612345678@s.whatsapp.net"}"#,
+        ),
     ];
     let mut with_group = calls.to_vec();
     with_group.push(("get_group_info", r#"{"chat_jid":"120363@g.us"}"#));
@@ -208,6 +228,10 @@ fn every_bridge_tool_is_accepted_by_the_bridge() {
             answer.contains(r#"\"success\": true"#) || answer.contains(r#"\"success\":true"#),
             "{name}: {answer}"
         );
+        // Every send passes the sent message's ID on.
+        if name.starts_with("send_") {
+            assert!(answer.contains("3EB0SENT"), "{name}: {answer}");
+        }
     }
 
     // serve runs calls concurrently, so they can arrive in any order.
@@ -240,4 +264,16 @@ fn every_bridge_tool_is_accepted_by_the_bridge() {
     );
     assert_eq!(fake.reactions.lock().unwrap().len(), 1);
     assert_eq!(fake.downloads.lock().unwrap().len(), 1);
+    assert_eq!(
+        *fake.edits.lock().unwrap(),
+        [(
+            "M1".to_string(),
+            "31612345678@s.whatsapp.net".to_string(),
+            "fixed".to_string()
+        )]
+    );
+    assert_eq!(
+        *fake.deletes.lock().unwrap(),
+        [("M1".to_string(), "31612345678@s.whatsapp.net".to_string())]
+    );
 }

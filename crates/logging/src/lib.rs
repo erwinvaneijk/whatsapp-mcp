@@ -16,7 +16,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
 
-use chrono::{DateTime, FixedOffset, Local};
+use jiff::ZonedDateTime;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use whatsapp_mcp_config::{Config, LogFormat, LogLevel, LogOutput};
 
@@ -163,40 +163,40 @@ impl Log for Logger {
         }
         let source = self.source(record.target());
         let message = clean(&record.args().to_string());
-        let now = Local::now().fixed_offset();
+        let now = ZonedDateTime::now();
         let _ = match &self.sink {
             Sink::Stderr => writeln!(
                 std::io::stderr().lock(),
                 "{}",
-                line(self.format, now, record.level(), &source, &message)
+                line(self.format, &now, record.level(), &source, &message)
             ),
             Sink::Stdout => writeln!(
                 std::io::stdout().lock(),
                 "{}",
-                line(self.format, now, record.level(), &source, &message)
+                line(self.format, &now, record.level(), &source, &message)
             ),
             Sink::File(file) => {
                 let mut file = file.lock().unwrap_or_else(|e| e.into_inner());
                 writeln!(
                     file,
                     "{}",
-                    line(self.format, now, record.level(), &source, &message)
+                    line(self.format, &now, record.level(), &source, &message)
                 )
             }
             #[cfg(unix)]
             Sink::Syslog(socket) => {
                 let body = match self.format {
                     LogFormat::Text => format!("{source}: {message}"),
-                    LogFormat::Json => json(now, record.level(), &source, &message),
+                    LogFormat::Json => json(&now, record.level(), &source, &message),
                 };
-                let datagram = syslog_datagram(now, record.level(), std::process::id(), &body);
+                let datagram = syslog_datagram(&now, record.level(), std::process::id(), &body);
                 socket.send(datagram.as_bytes()).map(|_| ())
             }
             #[cfg(target_os = "macos")]
             Sink::OsLog(log) => {
                 let body = match self.format {
                     LogFormat::Text => format!("{source}: {message}"),
-                    LogFormat::Json => json(now, record.level(), &source, &message),
+                    LogFormat::Json => json(&now, record.level(), &source, &message),
                 };
                 log.with_level(os_log_level(record.level()), &body);
                 Ok(())
@@ -235,7 +235,7 @@ fn level_filter(level: LogLevel) -> LevelFilter {
 /// One log line in `format`, without the line break.
 pub fn line(
     format: LogFormat,
-    time: DateTime<FixedOffset>,
+    time: &ZonedDateTime,
     level: Level,
     source: &str,
     message: &str,
@@ -243,16 +243,16 @@ pub fn line(
     match format {
         LogFormat::Text => format!(
             "{} {:<5} {source}: {message}",
-            time.format("%Y-%m-%dT%H:%M:%S%.3f%:z"),
+            time.strftime("%Y-%m-%dT%H:%M:%S%.3f%:z"),
             level
         ),
         LogFormat::Json => json(time, level, source, message),
     }
 }
 
-fn json(time: DateTime<FixedOffset>, level: Level, source: &str, message: &str) -> String {
+fn json(time: &ZonedDateTime, level: Level, source: &str, message: &str) -> String {
     serde_json::json!({
-        "time": time.format("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string(),
+        "time": time.strftime("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string(),
         "level": level.as_str().to_ascii_lowercase(),
         "source": source,
         "message": message,
@@ -263,7 +263,7 @@ fn json(time: DateTime<FixedOffset>, level: Level, source: &str, message: &str) 
 /// A syslog datagram as the local daemon expects it (RFC 3164, facility
 /// `user`): `<PRI>Mmm dd hh:mm:ss whatsapp-mcp[pid]: body`, at most
 /// [`SYSLOG_MAX`] bytes.
-pub fn syslog_datagram(time: DateTime<FixedOffset>, level: Level, pid: u32, body: &str) -> String {
+pub fn syslog_datagram(time: &ZonedDateTime, level: Level, pid: u32, body: &str) -> String {
     const USER: u8 = 1;
     let severity: u8 = match level {
         Level::Error => 3,
@@ -274,7 +274,7 @@ pub fn syslog_datagram(time: DateTime<FixedOffset>, level: Level, pid: u32, body
     let mut datagram = format!(
         "<{}>{} {SYSLOG_TAG}[{pid}]: {body}",
         USER * 8 + severity,
-        time.format("%b %e %H:%M:%S")
+        time.strftime("%b %e %H:%M:%S")
     );
     if datagram.len() > SYSLOG_MAX {
         let mut end = SYSLOG_MAX;
