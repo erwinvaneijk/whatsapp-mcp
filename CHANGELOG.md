@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Plugin 1.3.2**: the plugin downloads the 1.3.2 binaries (pinned checksums updated with `scripts/bump-plugin.sh`), with the group send fix ([#123](https://github.com/erwinvaneijk/whatsapp-mcp/issues/123)) and the `serde_json` advisory updates. After `claude plugin update`, start a new session and run `whatsapp-mcp service install` to restart the bridge on it; sending to a group needs the new bridge.
+
 ## 1.3.2
 
 Sending to groups works again, and dependency updates for three `serde_json` advisories.
