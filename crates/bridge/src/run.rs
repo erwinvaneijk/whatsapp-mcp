@@ -500,10 +500,10 @@ impl Lookups for Arc<Client> {
     }
 }
 
-/// whatsapp-rust's timestamp as a chrono one. Every `Timestamp` is within
-/// chrono's range; the epoch only stands in if that ever stops being so.
-fn utc(timestamp: whatsapp_rust::Timestamp) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::from_timestamp_millis(timestamp.as_millis()).unwrap_or_default()
+/// whatsapp-rust's timestamp as a jiff one. Every `Timestamp` is within
+/// jiff's range; the epoch only stands in if that ever stops being so.
+fn utc(timestamp: whatsapp_rust::Timestamp) -> jiff::Timestamp {
+    jiff::Timestamp::from_millisecond(timestamp.as_millis()).unwrap_or_default()
 }
 
 /// whatsapp-rust's JID in the bridge's own form.
@@ -636,12 +636,12 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
         utc(info.timestamp),
         source.is_from_me,
         msg,
-        chrono::Local::now(),
+        &jiff::ZonedDateTime::now(),
     );
     let writer = shared.writer();
     warn_on_error(
         "store chat",
-        writer.store_chat(&chat_jid, &name, receive::local(utc(info.timestamp))),
+        writer.store_chat(&chat_jid, &name, &receive::local(utc(info.timestamp))),
     );
     if row.content.is_empty() && row.media_type.is_empty() {
         // Where unhandled message types disappear: say so, so they can be
@@ -795,9 +795,12 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
             "",
         )
         .await;
-        let Some(history) =
-            receive::history_conversation(conversation, &chat, &own_user, chrono::Local::now())
-        else {
+        let Some(history) = receive::history_conversation(
+            conversation,
+            &chat,
+            &own_user,
+            &jiff::ZonedDateTime::now(),
+        ) else {
             continue;
         };
         chats.push((conversation.id.as_str(), name, history));
@@ -811,7 +814,7 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
         for (chat_jid, name, history) in &chats {
             warn_on_error(
                 "store chat",
-                writer.store_chat(chat_jid, name, history.latest),
+                writer.store_chat(chat_jid, name, &history.latest),
             );
             for row in &history.messages {
                 match writer.store_message(row) {

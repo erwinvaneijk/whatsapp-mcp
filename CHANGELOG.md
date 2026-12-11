@@ -8,6 +8,7 @@
 - **A contact's phone number and LID both find a message**: a message sent to a phone number can be stored in the contact's LID chat (`…@lid`), and `react_to_message` then answered "Message not found in this chat" for the phone number's chat ID. Reactions, edits and deletes now look in both chats.
 - **The send tools return the sent message's ID**: `send_message`, `send_file` and `send_audio_message` answer with `message_id`, so the message can be edited, deleted or replied to without looking it up with `list_messages`. `POST /api/send` answers with it too.
 - **Plugin 1.3.2**: the plugin downloads the 1.3.2 binaries (pinned checksums updated with `scripts/bump-plugin.sh`), with the group send fix ([#123](https://github.com/erwinvaneijk/whatsapp-mcp/issues/123)) and the `serde_json` advisory updates. After `claude plugin update`, start a new session and run `whatsapp-mcp service install` to restart the bridge on it; sending to a group needs the new bridge.
+- **`chrono` replaced by `jiff`** ([#59](https://github.com/erwinvaneijk/whatsapp-mcp/issues/59)): `chrono` is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)). rmcp 3.13 makes it optional, and the bridge, store and logging now use `jiff` for times, so `chrono` is gone from the build and `cargo deny` no longer ignores the advisory. Stored times, tool output and log lines keep their format.
 
 ## 1.3.2
 

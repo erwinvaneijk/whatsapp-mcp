@@ -5,7 +5,8 @@
 //! Plain functions over the store, so they are tested without a connection;
 //! `run` feeds them from whatsapp-rust's events.
 
-use chrono::{DateTime, FixedOffset, Local, TimeZone, Utc};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use whatsapp_mcp_store::{NewMessage, Result as StoreResult, Writer};
 use whatsapp_rust::prelude::wa;
 
@@ -13,26 +14,23 @@ use crate::convert;
 use crate::jid::{GROUP_SERVER, Jid, LID_SERVER, USER_SERVER};
 
 /// A time in local time, with its offset, as `messages.db` stores times.
-pub fn local(moment: DateTime<Utc>) -> DateTime<FixedOffset> {
-    moment.with_timezone(&Local).fixed_offset()
+pub fn local(moment: Timestamp) -> ZonedDateTime {
+    moment.to_zoned_datetime(TimeZone::system())
 }
 
 /// A Unix time in seconds, in local time; `None` for 0 (no time), so a
 /// message without one is skipped.
-pub fn unix_local(seconds: u64) -> Option<DateTime<FixedOffset>> {
+pub fn unix_local(seconds: u64) -> Option<ZonedDateTime> {
     if seconds == 0 {
         return None;
     }
     let seconds = i64::try_from(seconds).ok()?;
-    Local
-        .timestamp_opt(seconds, 0)
-        .single()
-        .map(|moment| moment.fixed_offset())
+    Timestamp::from_second(seconds).ok().map(local)
 }
 
 /// A message's text, quoted ID and media, as stored. `now` names media
 /// files that have no name of their own.
-fn message_row(msg: Option<&wa::Message>, now: DateTime<Local>) -> NewMessage {
+fn message_row(msg: Option<&wa::Message>, now: &ZonedDateTime) -> NewMessage {
     let Some(msg) = msg else {
         return NewMessage::default();
     };
@@ -58,10 +56,10 @@ pub fn live_message(
     id: &str,
     chat_jid: &str,
     sender_user: &str,
-    timestamp: DateTime<Utc>,
+    timestamp: Timestamp,
     is_from_me: bool,
     msg: &wa::Message,
-    now: DateTime<Local>,
+    now: &ZonedDateTime,
 ) -> NewMessage {
     NewMessage {
         id: id.to_string(),
@@ -77,7 +75,7 @@ pub fn live_message(
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryChat {
     /// The time of the conversation's first (newest) message, for the chat.
-    pub latest: DateTime<FixedOffset>,
+    pub latest: ZonedDateTime,
     /// The messages with text or media; others are left out.
     pub messages: Vec<NewMessage>,
 }
@@ -92,7 +90,7 @@ pub fn history_conversation(
     conversation: &wa::Conversation,
     chat: &Jid,
     own_user: &str,
-    now: DateTime<Local>,
+    now: &ZonedDateTime,
 ) -> Option<HistoryChat> {
     let first = conversation.messages.first()?;
     let latest = first

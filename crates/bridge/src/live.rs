@@ -226,9 +226,12 @@ impl Live {
                 .map_err(|e| format!("Error finding message: {e}"))?;
             (media.map(|m| m.media_type).unwrap_or_default(), sent)
         };
-        if let Some(refusal) =
-            send::edit_refusal(sender.is_none(), &media_type, sent, chrono::Local::now())
-        {
+        if let Some(refusal) = send::edit_refusal(
+            sender.is_none(),
+            &media_type,
+            sent,
+            &jiff::ZonedDateTime::now(),
+        ) {
             return Err(refusal.into());
         }
         let mut msg = wa::Message::default();
@@ -322,15 +325,15 @@ impl Live {
                 return;
             }
         };
-        let now = chrono::Local::now();
+        let now = jiff::ZonedDateTime::now();
         let row = send::sent_message(
             sent.message_id.as_str(),
             &chat_jid,
             &own.user,
             &sent.message,
-            now,
+            &now,
         );
-        if let Err(e) = writer.store_chat(&chat_jid, "", now.fixed_offset()) {
+        if let Err(e) = writer.store_chat(&chat_jid, "", &now) {
             log::warning(&format!(
                 "Failed to store chat for sent message: {}",
                 log::clean(&e.to_string())

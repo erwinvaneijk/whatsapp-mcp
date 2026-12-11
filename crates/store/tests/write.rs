@@ -3,14 +3,13 @@
 //! MCP server's queries. Databases written by the Go bridge must keep
 //! working, so the schema is compared with parity/fixture/schema.sql.
 
-use chrono::{DateTime, FixedOffset, TimeZone};
 use rusqlite::Connection;
 use whatsapp_mcp_store::{
     ContactNames, MediaInfo, MessageFilter, NewMessage, Store, StoredSender, Writer, stored_time,
 };
 
-fn time(text: &str) -> DateTime<FixedOffset> {
-    DateTime::parse_from_rfc3339(text).unwrap()
+fn time(text: &str) -> jiff::ZonedDateTime {
+    whatsapp_mcp_store::Timestamp::parse_stored(text).unwrap().0
 }
 
 /// sqlite_master's statements in creation order, as the Go schema test dumps
@@ -94,7 +93,7 @@ fn wal_files_are_private() {
     let dir = tempfile::tempdir().unwrap();
     let writer = Writer::open(dir.path()).unwrap();
     writer
-        .store_chat("c@s.whatsapp.net", "C", time("2026-11-04T22:00:52+01:00"))
+        .store_chat("c@s.whatsapp.net", "C", &time("2026-11-04T22:00:52+01:00"))
         .unwrap();
     for name in ["messages.db", "messages.db-wal", "messages.db-shm"] {
         let path = dir.path().join(name);
@@ -164,7 +163,7 @@ fn quoted_message_id_migration_and_storage() {
     drop(conn);
     let writer = Writer::open(dir.path()).unwrap();
     let now = time("2026-11-04T22:00:52+01:00");
-    writer.store_chat("c@s.whatsapp.net", "C", now).unwrap();
+    writer.store_chat("c@s.whatsapp.net", "C", &now).unwrap();
     for (id, quoted) in [("r1", "ORIG1"), ("p1", "")] {
         writer
             .store_message(&NewMessage {
@@ -172,7 +171,7 @@ fn quoted_message_id_migration_and_storage() {
                 chat_jid: "c@s.whatsapp.net".into(),
                 sender: "1".into(),
                 content: "text".into(),
-                timestamp: Some(now),
+                timestamp: Some(now.clone()),
                 quoted_message_id: quoted.into(),
                 ..Default::default()
             })
@@ -211,7 +210,7 @@ fn leftover_fts_trigger_and_backfill() {
     let writer = Writer::open(dir.path()).unwrap();
     let now = time("2026-11-04T22:00:52+01:00");
     writer
-        .store_chat("123@s.whatsapp.net", "Test", now)
+        .store_chat("123@s.whatsapp.net", "Test", &now)
         .unwrap();
     writer
         .store_message(&NewMessage {
@@ -219,7 +218,7 @@ fn leftover_fts_trigger_and_backfill() {
             chat_jid: "123@s.whatsapp.net".into(),
             sender: "123".into(),
             content: "hello meeting".into(),
-            timestamp: Some(now),
+            timestamp: Some(now.clone()),
             ..Default::default()
         })
         .unwrap();
@@ -239,7 +238,7 @@ fn messages_without_text_or_media_are_not_stored() {
     let dir = tempfile::tempdir().unwrap();
     let writer = Writer::open(dir.path()).unwrap();
     writer
-        .store_chat("c@s.whatsapp.net", "C", time("2026-11-04T22:00:52+01:00"))
+        .store_chat("c@s.whatsapp.net", "C", &time("2026-11-04T22:00:52+01:00"))
         .unwrap();
     writer
         .store_message(&NewMessage {
@@ -261,8 +260,8 @@ fn chat_names_are_kept_unless_a_new_one_is_given() {
     let writer = Writer::open(dir.path()).unwrap();
     let t1 = time("2026-11-04T10:00:00+01:00");
     let t2 = time("2026-11-04T11:00:00+01:00");
-    writer.store_chat("c@s.whatsapp.net", "Club", t1).unwrap();
-    writer.store_chat("c@s.whatsapp.net", "", t2).unwrap();
+    writer.store_chat("c@s.whatsapp.net", "Club", &t1).unwrap();
+    writer.store_chat("c@s.whatsapp.net", "", &t2).unwrap();
     let (name, last): (String, String) = writer
         .connection()
         .query_row("SELECT name, last_message_time FROM chats", [], |r| {
@@ -274,7 +273,7 @@ fn chat_names_are_kept_unless_a_new_one_is_given() {
     // An older time (a history chunk with older messages) does not move the
     // chat back; compared as moments, not as text with other offsets.
     let older = time("2026-11-04T11:30:00+05:00");
-    writer.store_chat("c@s.whatsapp.net", "", older).unwrap();
+    writer.store_chat("c@s.whatsapp.net", "", &older).unwrap();
     let last: String = writer
         .connection()
         .query_row("SELECT last_message_time FROM chats", [], |r| r.get(0))
@@ -286,12 +285,10 @@ fn chat_names_are_kept_unless_a_new_one_is_given() {
 
 #[test]
 fn times_are_written_in_the_stored_form() {
-    let offset = |h: i32| FixedOffset::east_opt(h * 3600).unwrap();
-    let at = |h: i32, nanos: u32| {
-        offset(h)
-            .with_ymd_and_hms(2026, 11, 4, 22, 0, 52)
-            .unwrap()
-            .checked_add_signed(chrono::Duration::nanoseconds(nanos.into()))
+    let at = |h: i8, nanos: i32| {
+        jiff::civil::date(2026, 11, 4)
+            .at(22, 0, 52, nanos)
+            .to_zoned_datetime(jiff::tz::Offset::constant(h).to_time_zone())
             .unwrap()
     };
     assert_eq!(stored_time(&at(1, 0)), "2026-11-04 22:00:52+01:00");
@@ -312,7 +309,7 @@ fn media_info_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     let writer = Writer::open(dir.path()).unwrap();
     let now = time("2026-11-04T22:00:52+01:00");
-    writer.store_chat("c@s.whatsapp.net", "C", now).unwrap();
+    writer.store_chat("c@s.whatsapp.net", "C", &now).unwrap();
     let info = MediaInfo {
         media_type: "image".into(),
         filename: "IMG.jpg".into(),
@@ -327,7 +324,7 @@ fn media_info_round_trip() {
             id: "img".into(),
             chat_jid: "c@s.whatsapp.net".into(),
             sender: "1".into(),
-            timestamp: Some(now),
+            timestamp: Some(now.clone()),
             media_type: info.media_type.clone(),
             filename: info.filename.clone(),
             url: info.url.clone(),
@@ -353,7 +350,7 @@ fn written_data_reads_back_through_the_mcp_queries() {
     let writer = Writer::open(dir.path()).unwrap();
     let now = time("2026-11-04T22:00:52+01:00");
     writer
-        .store_chat("200000000000002@lid", "200000000000002", now)
+        .store_chat("200000000000002@lid", "200000000000002", &now)
         .unwrap();
     writer
         .store_message(&NewMessage {
@@ -361,7 +358,7 @@ fn written_data_reads_back_through_the_mcp_queries() {
             chat_jid: "200000000000002@lid".into(),
             sender: "200000000000002".into(),
             content: "Hi from Tom".into(),
-            timestamp: Some(now),
+            timestamp: Some(now.clone()),
             ..Default::default()
         })
         .unwrap();
@@ -452,13 +449,13 @@ fn file_sizes_that_do_not_fit_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let writer = Writer::open(dir.path()).unwrap();
     let now = time("2026-11-04T22:00:52+01:00");
-    writer.store_chat("c@s.whatsapp.net", "C", now).unwrap();
+    writer.store_chat("c@s.whatsapp.net", "C", &now).unwrap();
     let message = NewMessage {
         id: "big".into(),
         chat_jid: "c@s.whatsapp.net".into(),
         media_type: "document".into(),
         file_length: u64::MAX,
-        timestamp: Some(now),
+        timestamp: Some(now.clone()),
         ..Default::default()
     };
     assert!(writer.store_message(&message).is_err());
@@ -514,11 +511,11 @@ fn lookups_for_chat_names_and_the_lid_map() {
     let chat = "31600000001@s.whatsapp.net";
     assert_eq!(writer.chat_name(chat).unwrap(), None);
     writer
-        .store_chat(chat, "", time("2026-11-04T22:00:52+01:00"))
+        .store_chat(chat, "", &time("2026-11-04T22:00:52+01:00"))
         .unwrap();
     assert_eq!(writer.chat_name(chat).unwrap(), None, "empty is no name");
     writer
-        .store_chat(chat, "Maria", time("2026-11-04T22:00:53+01:00"))
+        .store_chat(chat, "Maria", &time("2026-11-04T22:00:53+01:00"))
         .unwrap();
     assert_eq!(writer.chat_name(chat).unwrap().as_deref(), Some("Maria"));
 
@@ -577,7 +574,7 @@ fn message_sender_and_shared_file_names() {
     let writer = Writer::open(dir.path()).unwrap();
     let chat = "120363000000000001@g.us";
     writer
-        .store_chat(chat, "Book club", time("2026-11-04T22:00:52+01:00"))
+        .store_chat(chat, "Book club", &time("2026-11-04T22:00:52+01:00"))
         .unwrap();
     let photo = |id: &str, sender: &str, from_me: bool| NewMessage {
         id: id.into(),
@@ -696,7 +693,7 @@ fn existing_folders_and_files_are_made_private() {
     set(&store, 0o755);
     let writer = Writer::open(&store).unwrap();
     writer
-        .store_chat("c@s.whatsapp.net", "C", time("2026-11-04T22:00:52+01:00"))
+        .store_chat("c@s.whatsapp.net", "C", &time("2026-11-04T22:00:52+01:00"))
         .unwrap();
     assert_eq!(mode(&store), 0o700);
     for name in ["messages.db", "messages.db-wal", "messages.db-shm"] {
@@ -712,13 +709,13 @@ fn storing_a_message_again_keeps_the_index_sound() {
     let dir = tempfile::tempdir().unwrap();
     let writer = Writer::open(dir.path()).unwrap();
     let now = time("2026-11-04T22:00:52+01:00");
-    writer.store_chat("c@s.whatsapp.net", "C", now).unwrap();
+    writer.store_chat("c@s.whatsapp.net", "C", &now).unwrap();
     let message = |content: &str| NewMessage {
         id: "m1".into(),
         chat_jid: "c@s.whatsapp.net".into(),
         sender: "1".into(),
         content: content.into(),
-        timestamp: Some(now),
+        timestamp: Some(now.clone()),
         ..Default::default()
     };
     let conn = writer.connection();
@@ -756,14 +753,14 @@ fn the_index_is_rebuilt_only_when_it_may_be_stale() {
     let now = time("2026-11-04T22:00:52+01:00");
     {
         let writer = Writer::open(dir.path()).unwrap();
-        writer.store_chat("c@s.whatsapp.net", "C", now).unwrap();
+        writer.store_chat("c@s.whatsapp.net", "C", &now).unwrap();
         writer
             .store_message(&NewMessage {
                 id: "m1".into(),
                 chat_jid: "c@s.whatsapp.net".into(),
                 sender: "1".into(),
                 content: "hello".into(),
-                timestamp: Some(now),
+                timestamp: Some(now.clone()),
                 ..Default::default()
             })
             .unwrap();

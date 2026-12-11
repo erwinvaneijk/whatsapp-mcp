@@ -1,12 +1,15 @@
 //! Log lines: their format, which lines get through, and each output.
 
-use chrono::{DateTime, FixedOffset};
+use jiff::ZonedDateTime;
 use log::{Level, Log, Metadata, Record};
 use whatsapp_mcp_config::{LogFormat, LogLevel, LogOutput};
 use whatsapp_mcp_logging::{Logger, Program, clean, line, syslog_datagram};
 
-fn time() -> DateTime<FixedOffset> {
-    DateTime::parse_from_rfc3339("2026-11-08T14:03:12.345+01:00").unwrap()
+fn time() -> ZonedDateTime {
+    jiff::civil::date(2026, 11, 8)
+        .at(14, 3, 12, 345_000_000)
+        .to_zoned_datetime(jiff::tz::Offset::constant(1).to_time_zone())
+        .unwrap()
 }
 
 fn enabled(logger: &Logger, target: &str, level: Level) -> bool {
@@ -39,7 +42,7 @@ fn text_lines_have_time_level_and_source() {
     assert_eq!(
         line(
             LogFormat::Text,
-            time(),
+            &time(),
             Level::Info,
             "bridge",
             "✓ Connected to WhatsApp"
@@ -47,18 +50,24 @@ fn text_lines_have_time_level_and_source() {
         "2026-11-08T14:03:12.345+01:00 INFO  bridge: ✓ Connected to WhatsApp"
     );
     assert_eq!(
-        line(LogFormat::Text, time(), Level::Warn, "whatsapp-rust", "x"),
+        line(LogFormat::Text, &time(), Level::Warn, "whatsapp-rust", "x"),
         "2026-11-08T14:03:12.345+01:00 WARN  whatsapp-rust: x"
     );
     assert_eq!(
-        line(LogFormat::Text, time(), Level::Error, "serve", "x"),
+        line(LogFormat::Text, &time(), Level::Error, "serve", "x"),
         "2026-11-08T14:03:12.345+01:00 ERROR serve: x"
     );
 }
 
 #[test]
 fn json_lines_are_one_object() {
-    let text = line(LogFormat::Json, time(), Level::Info, "bridge", "say \"hi\"");
+    let text = line(
+        LogFormat::Json,
+        &time(),
+        Level::Info,
+        "bridge",
+        "say \"hi\"",
+    );
     assert!(!text.contains('\n'));
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
@@ -84,15 +93,15 @@ fn messages_stay_on_one_line_without_control_characters() {
 #[test]
 fn syslog_datagrams() {
     assert_eq!(
-        syslog_datagram(time(), Level::Info, 4242, "bridge: hello"),
+        syslog_datagram(&time(), Level::Info, 4242, "bridge: hello"),
         "<14>Nov  8 14:03:12 whatsapp-mcp[4242]: bridge: hello"
     );
-    assert!(syslog_datagram(time(), Level::Error, 1, "x").starts_with("<11>"));
-    assert!(syslog_datagram(time(), Level::Warn, 1, "x").starts_with("<12>"));
-    assert!(syslog_datagram(time(), Level::Debug, 1, "x").starts_with("<15>"));
+    assert!(syslog_datagram(&time(), Level::Error, 1, "x").starts_with("<11>"));
+    assert!(syslog_datagram(&time(), Level::Warn, 1, "x").starts_with("<12>"));
+    assert!(syslog_datagram(&time(), Level::Debug, 1, "x").starts_with("<15>"));
     // Cut at 2048 bytes, on a character boundary.
     let long = "é".repeat(2000);
-    let datagram = syslog_datagram(time(), Level::Info, 1, &long);
+    let datagram = syslog_datagram(&time(), Level::Info, 1, &long);
     assert!(datagram.len() <= 2048 && datagram.len() > 2040);
 }
 
