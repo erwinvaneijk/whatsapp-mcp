@@ -221,6 +221,40 @@ fn stored_messages_are_found_by_phone_number_or_lid() {
     assert_eq!(found(&stranger, "SENT1"), None);
 }
 
+/// A photo sent to a phone number is stored in the contact's LID chat;
+/// downloading it by phone number finds it there (#129).
+#[test]
+fn stored_media_is_found_by_phone_number() {
+    let (_dir, writer) = store();
+    writer
+        .store_lid_mapping("123456789012345", "31612345678")
+        .unwrap();
+    let pn = Jid::parse("31612345678@s.whatsapp.net").unwrap();
+    let lid = Jid::parse("123456789012345@lid").unwrap();
+    writer
+        .store_chat(&lid.to_string(), "Maria", &earlier())
+        .unwrap();
+    let image = make!(wa::Message {
+        image_message: make!(ImageMessage {
+            url: s("https://mmg.whatsapp.net/v/t62/abc"),
+            mimetype: s("image/jpeg")
+        })
+        .into()
+    });
+    store_sent(&writer, "PHOTO1", &pn, &image);
+
+    assert!(
+        writer
+            .media_info("PHOTO1", &pn.to_string())
+            .unwrap()
+            .is_none()
+    );
+    let chat = stored_chat_jid(&writer, "PHOTO1", &pn).unwrap().unwrap();
+    assert_eq!(chat, lid.to_string());
+    let info = writer.media_info("PHOTO1", &chat).unwrap().unwrap();
+    assert_eq!(info.media_type, "image");
+}
+
 #[test]
 fn sent_messages_are_stored_like_received_ones() {
     let (_dir, writer) = store();
