@@ -346,6 +346,15 @@ impl Live {
     }
 
     async fn download_media(&self, message_id: &str, chat_jid: &str) -> Result<Downloaded, String> {
+        // The message may be stored under the contact's other ID (phone
+        // number or LID): use the stored one for the lookup, folder and file
+        // name, so either ID finds the same download (#129).
+        let stored = match TextJid::parse(chat_jid) {
+            Ok(given) => send::stored_chat_jid(&self.shared.writer(), message_id, &given)
+                .map_err(|e| format!("failed to find message: {e}"))?,
+            Err(_) => None,
+        };
+        let chat_jid = stored.as_deref().unwrap_or(chat_jid);
         let info = self
             .shared
             .writer()
