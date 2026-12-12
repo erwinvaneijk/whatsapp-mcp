@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Plugin 1.4.0**: the plugin downloads the 1.4.0 binaries (pinned checksums updated with `scripts/bump-plugin.sh`), with `edit_message`, `delete_message`, the message ID from the send tools, and finding messages by either of a contact's IDs. After `claude plugin update`, start a new session and run `whatsapp-mcp service install` to restart the bridge on it; `edit_message` and `delete_message` need the new bridge.
+
 ## 1.4.0
 
 Edit and delete sent messages, send tools that return the message ID, and messages found by either of a contact's IDs. Also dependency updates for two RustSec advisories.
