@@ -29,6 +29,8 @@ REPO = HERE.parent
 FIXTURE = HERE / "fixture"
 TOKEN = "parity-test-token-0123456789abcdef"  # 32+ characters, like a real one
 DEFAULT_TZ = "Europe/Amsterdam"
+# The tag around text from others has a random part per run (#152).
+SESSION_TAG = {"pattern": r"message_content-[0-9a-f]{16}", "replace": "message_content"}
 
 # How to start each implementation. The command gets PARITY_STORE_DIR (the
 # folder with messages.db and whatsapp.db) and PARITY_BRIDGE_URL (the bridge
@@ -312,7 +314,7 @@ async def run_profile(server_cmd: list[str], name: str, profile: dict) -> dict[s
             env["WHATSAPP_FULL_CONTROL"] = "1"
         env.update(profile.get("env", {}))
 
-        rules = profile.get("normalize", [])
+        rules = [SESSION_TAG, *profile.get("normalize", [])]
         files: dict[str, dict] = {}
         params = StdioServerParameters(command=server_cmd[0], args=server_cmd[1:], env=env)
         with open(ws.root / "server.log", "w") as errlog:
@@ -322,11 +324,14 @@ async def run_profile(server_cmd: list[str], name: str, profile: dict) -> dict[s
                     tools = sorted(
                         (dump(t) for t in (await s.list_tools()).tools), key=lambda t: t["name"]
                     )
-                    files["_server"] = {
-                        "name": init.server_info.name,
-                        "instructions": init.instructions,
-                        "tools": tools,
-                    }
+                    files["_server"] = normalize(
+                        {
+                            "name": init.server_info.name,
+                            "instructions": init.instructions,
+                            "tools": tools,
+                        },
+                        rules,
+                    )
                     for case_name, case in profile.get("cases", {}).items():
                         if bridge:
                             bridge.requests.clear()
