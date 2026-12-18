@@ -6,6 +6,7 @@
 use serde_json::{Map, Value, json};
 use whatsapp_mcp_store::{ContactNames, NewMessage, Store, Timestamp, Writer};
 
+use crate::SESSION_TAG;
 use crate::args::Args;
 use crate::read_tools::call;
 
@@ -152,6 +153,15 @@ fn run(store: &Store, tool: &str, args: Value) -> Result<Answer, String> {
         Err(error) => (error.into_result(), true),
     };
     let value = serde_json::to_value(&result).unwrap();
+    // Text from others is wrapped in this run's random tag, never in the
+    // plain one; the tests below compare against the plain one.
+    let tagged = value.to_string();
+    assert!(
+        !tagged.contains("<message_content>") && !tagged.contains("</message_content>"),
+        "{tool}: the plain tag in {tagged}"
+    );
+    let plain = tagged.replace(SESSION_TAG.as_str(), "message_content");
+    let value: Value = serde_json::from_str(&plain).unwrap();
     let texts: Vec<String> = value["content"]
         .as_array()
         .map(|blocks| {

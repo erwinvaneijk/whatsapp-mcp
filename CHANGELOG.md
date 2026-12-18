@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Harder to fake the end of a message** ([#152](https://github.com/erwinvaneijk/whatsapp-mcp/issues/152)).
+  Text from others is now wrapped in a tag with a random part per run of
+  `whatsapp-mcp serve`, such as `<message_content-3f9a0c1d2e4b5a67>`, named in
+  the tool descriptions and server instructions, so a message cannot close it.
+  Copies of the tag are now also neutralised in chat, contact, sender and group
+  names, which anyone can choose, and lookalike spellings count as the tag
+  (fullwidth letters, other angle brackets, invisible characters in between).
+  The bridge alerts on the tag in a file name or the sender's name too.
+
 - **Plugin 1.5.0**: the plugin downloads the 1.5.0 binaries (pinned checksums
   updated with `scripts/bump-plugin.sh`), with `get_activity_report` and the
   security alerts on prompt injection attempts. After `claude plugin update`,
