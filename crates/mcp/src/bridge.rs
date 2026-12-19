@@ -1,11 +1,13 @@
 //! The client for the bridge's local API (`/api/send`, `/api/react`,
-//! `/api/download`): POST with JSON and the bridge token. The bridge reads
-//! requests strictly, so send only the fields it knows
-//! (`crates/bridge/src/api.rs`).
+//! `/api/download`): POST with JSON, signed with the bridge token. The token
+//! itself is never sent, so whatever listens on the bridge's port cannot
+//! learn it. The bridge reads requests strictly, so send only the fields it
+//! knows (`crates/bridge/src/api.rs`).
 
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use whatsapp_mcp_config::{NONCE_LEN, SIGNATURE_HEADER, sign};
 
 /// How long to wait for the bridge to accept the connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -54,11 +56,28 @@ impl Bridge {
             return Answer::Failed("bridge_token (WHATSAPP_BRIDGE_TOKEN) is not set".to_string());
         };
         let url = format!("{}/{path}", self.base_url);
+        let signed_path = match url.parse::<ureq::http::Uri>() {
+            Ok(uri) => uri.path().to_string(),
+            Err(e) => return Answer::Failed(format!("invalid bridge URL {url}: {e}")),
+        };
+        let body = serde_json::to_vec(payload).expect("JSON values serialise");
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let mut random = [0u8; NONCE_LEN / 2];
+        if let Err(e) = getrandom::fill(&mut random) {
+            return Answer::Failed(format!("no random number for the request: {e}"));
+        }
+        let nonce: String = random.iter().map(|b| format!("{b:02x}")).collect();
         let response = self
             .agent
             .post(&url)
-            .header("X-Bridge-Token", token)
-            .send_json(payload);
+            .header(
+                SIGNATURE_HEADER,
+                sign(token, "POST", &signed_path, time, &nonce, &body),
+            )
+            .header("Content-Type", "application/json")
+            .send(&body[..]);
         let mut response = match response {
             Ok(response) => response,
             Err(ureq::Error::Timeout(_)) => return Answer::Timeout,

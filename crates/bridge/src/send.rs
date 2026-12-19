@@ -439,7 +439,10 @@ pub fn edit_refusal(
     }
 }
 
-/// A sender-supplied file name as one plain path component.
+/// A sender-supplied file name as one plain path component, on every
+/// platform: without the characters Windows does not allow (`C:x` would be
+/// a path on drive C), trailing dots and spaces (which Windows drops), and
+/// with a `_` before a Windows device name (`NUL`, `COM1`).
 pub fn safe_name(name: &str) -> String {
     let name = name.replace('\\', "/");
     let base = name
@@ -447,11 +450,34 @@ pub fn safe_name(name: &str) -> String {
         .rsplit('/')
         .next()
         .unwrap_or_default();
-    let base = log::clean(base);
-    if base.is_empty() || base == "." || base == ".." {
+    let base: String = log::clean(base)
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let base = base.trim_end_matches(['.', ' ']);
+    if base.is_empty() {
         return "file".into();
     }
-    base
+    let stem = base
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    if device {
+        return format!("_{base}");
+    }
+    base.to_string()
 }
 
 /// A chat JID as one safe folder name.
@@ -472,30 +498,16 @@ pub fn safe_chat_dir(jid: &str) -> String {
     dir
 }
 
-/// The file name a download is saved under: the stored name made safe,
-/// with the message ID added when another message in the chat has a name
-/// that is made safe to the same one (`a/b.txt` and `c/b.txt` both become
-/// `b.txt`), so the second download does not return the first one's file.
-pub fn download_name(
-    writer: &Writer,
-    chat_jid: &str,
-    filename: &str,
-    message_id: &str,
-) -> StoreResult<String> {
-    let name = safe_name(filename);
-    let shared = writer
-        .other_filenames(chat_jid, message_id)?
-        .iter()
-        .any(|other| safe_name(other) == name);
-    if !shared {
-        return Ok(name);
+/// The folder a message's download is saved in, inside its chat folder:
+/// the message ID in hex. Each message has a folder of its own, so no other
+/// message's file can be found there, also where the file system ignores
+/// case or Unicode form; hex keeps IDs that differ only in case apart.
+/// `None` for an empty ID or one too long for a folder name.
+pub fn message_dir(message_id: &str) -> Option<String> {
+    if message_id.is_empty() || message_id.len() > 64 {
+        return None;
     }
-    // The ID comes from the sender too: keep only safe characters.
-    let id = safe_chat_dir(message_id);
-    Ok(match name.rfind('.').filter(|&dot| dot > 0) {
-        Some(dot) => format!("{}_{id}{}", &name[..dot], &name[dot..]),
-        None => format!("{name}_{id}"),
-    })
+    Some(message_id.bytes().map(|b| format!("{b:02x}")).collect())
 }
 
 /// The path WhatsApp's media servers need from a stored media URL: the path

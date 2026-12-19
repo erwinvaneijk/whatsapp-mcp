@@ -122,8 +122,11 @@ impl Writer {
         Ok(())
     }
 
-    /// Stores a message, replacing one with the same ID in the same chat. A
-    /// message without text and without media is not stored.
+    /// Stores a message, replacing one with the same ID in the same chat
+    /// from the same sender. A message from another sender that reuses the
+    /// ID changes nothing: the sender's client chooses the ID, so it must not
+    /// overwrite someone else's message. A message without text and without
+    /// media is not stored.
     ///
     /// An upsert, not `INSERT OR REPLACE`: REPLACE deletes the old row
     /// without firing the delete trigger, which left its entry in the
@@ -142,7 +145,8 @@ impl Writer {
 		  is_from_me = excluded.is_from_me, media_type = excluded.media_type,
 		  filename = excluded.filename, url = excluded.url, media_key = excluded.media_key,
 		  file_sha256 = excluded.file_sha256, file_enc_sha256 = excluded.file_enc_sha256,
-		  file_length = excluded.file_length, quoted_message_id = excluded.quoted_message_id",
+		  file_length = excluded.file_length, quoted_message_id = excluded.quoted_message_id
+		WHERE messages.sender IS excluded.sender AND messages.is_from_me IS excluded.is_from_me",
             params![
                 m.id,
                 m.chat_jid,
@@ -266,18 +270,6 @@ impl Writer {
             .flatten()
             .and_then(|text| crate::Timestamp::parse_stored(&text))
             .map(|t| t.0))
-    }
-
-    /// The file names of the other messages in a chat that have one. Names
-    /// are made from the receive time to the second, so two photos sent
-    /// together share one.
-    pub fn other_filenames(&self, chat_jid: &str, id: &str) -> Result<Vec<String>> {
-        let mut statement = self.conn.prepare(
-            "SELECT filename FROM messages WHERE chat_jid = ? AND id != ? AND filename IS NOT NULL AND filename != ''",
-        )?;
-        statement
-            .query_map(params![chat_jid, id], |row| row.get(0))?
-            .collect()
     }
 
     /// Stores a contact's names; empty names do not replace known ones.

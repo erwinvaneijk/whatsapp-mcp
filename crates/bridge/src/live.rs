@@ -379,12 +379,19 @@ impl Live {
             return Err("not a media message".into());
         }
         let chat_dir = self.store_dir.join(send::safe_chat_dir(chat_jid));
-        ensure_private_dir(&chat_dir)
-            .map_err(|e| format!("failed to create chat directory: {e}"))?;
-        let name = send::download_name(&self.shared.writer(), chat_jid, &info.filename, message_id)
-            .map_err(|e| format!("failed to find message: {e}"))?;
-        let path = std::path::absolute(chat_dir.join(&name))
+        let message_dir = send::message_dir(message_id)
+            .ok_or("the message ID is empty or too long to save its media")?;
+        let dir = std::path::absolute(chat_dir.join(message_dir))
             .map_err(|e| format!("failed to get absolute path: {e}"))?;
+        ensure_private_dir(&chat_dir)
+            .and_then(|()| ensure_private_dir(&dir))
+            .map_err(|e| format!("failed to create chat directory: {e}"))?;
+        let name = send::safe_name(&info.filename);
+        let path = dir.join(&name);
+        // safe_name keeps the name one plain component; this keeps it so.
+        if path.parent() != Some(dir.as_path()) {
+            return Err("unsafe media file name".into());
+        }
         let found = || Downloaded {
             media_type: info.media_type.clone(),
             filename: name.clone(),

@@ -10,6 +10,8 @@ import argparse
 import asyncio
 import difflib
 import fnmatch
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -208,6 +210,14 @@ def _map_strings(value, func):
     return value
 
 
+def signed(header: str, path: str, body: bytes) -> bool:
+    """Whether a signature header (crates/config/src/signature.rs) was made with TOKEN."""
+    fields = dict(part.split("=", 1) for part in header.split(",") if "=" in part)
+    message = f"POST\n{path}\n{fields.get('t')}\n{fields.get('n')}\n".encode() + body
+    want = hmac.new(TOKEN.encode(), message, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, fields.get("s", ""))
+
+
 class FakeBridge:
     """Records the requests the MCP server sends and answers as told."""
 
@@ -221,6 +231,10 @@ class FakeBridge:
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 token = self.headers.get("X-Bridge-Token")
+                if token is None and self.headers.get("X-Bridge-Signature"):
+                    token = (
+                        TOKEN if signed(self.headers["X-Bridge-Signature"], self.path, body) else ""
+                    )
                 record = {
                     "method": "POST",
                     "path": self.path,

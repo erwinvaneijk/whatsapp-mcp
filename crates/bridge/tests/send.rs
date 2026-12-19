@@ -9,8 +9,8 @@ use jiff::{SignedDuration, ZonedDateTime};
 use whatsapp_mcp_bridge::Jid;
 use whatsapp_mcp_bridge::send::{
     EDIT_WINDOW, Kind, SenderError, Uploaded, Voice, analyze_ogg_opus, attach_context_info,
-    context_info, direct_path_from_url, download_name, edit_refusal, media_kind, media_message,
-    mention_jids, original_sender, outgoing_chat_jid, placeholder_waveform, safe_chat_dir,
+    context_info, direct_path_from_url, edit_refusal, media_kind, media_message, mention_jids,
+    message_dir, original_sender, outgoing_chat_jid, placeholder_waveform, safe_chat_dir,
     safe_name, sent_message, stored_chat_jid, stored_sender,
 };
 use whatsapp_mcp_store::{NewMessage, Writer};
@@ -649,9 +649,19 @@ fn download_names_are_safe_and_distinct() {
     assert_eq!(safe_name("..\\..\\x.exe"), "x.exe");
     assert_eq!(safe_name("dir/"), "dir");
     assert_eq!(safe_name("a\u{1b}[31m.txt"), "a[31m.txt");
-    for bad in ["", ".", "..", "/", "\u{7}"] {
+    for bad in ["", ".", "..", "/", "\u{7}", " . "] {
         assert_eq!(safe_name(bad), "file", "{bad:?}");
     }
+    // Nothing that Windows reads as a drive, a stream or a device.
+    assert_eq!(safe_name("C:evil.dll"), "C_evil.dll");
+    assert_eq!(safe_name("a.txt:stream"), "a.txt_stream");
+    assert_eq!(safe_name("<>\"|?*.txt"), "______.txt");
+    assert_eq!(safe_name("report.pdf. . "), "report.pdf");
+    assert_eq!(safe_name("NUL"), "_NUL");
+    assert_eq!(safe_name("con.txt"), "_con.txt");
+    assert_eq!(safe_name("com1.tar.gz"), "_com1.tar.gz");
+    assert_eq!(safe_name("console.txt"), "console.txt");
+    assert_eq!(safe_name("COM10"), "COM10");
 
     assert_eq!(
         safe_chat_dir("31612345678@s.whatsapp.net"),
@@ -661,77 +671,14 @@ fn download_names_are_safe_and_distinct() {
     assert_eq!(safe_chat_dir(".."), "_");
     assert_eq!(safe_chat_dir(""), "_");
 
-    let (_dir, writer) = store();
-    let chat = "120363000000000000@g.us";
-    writer.store_chat(chat, "Book club", &earlier()).unwrap();
-    let photo = |id: &str| NewMessage {
-        id: id.into(),
-        chat_jid: chat.into(),
-        sender: "1".into(),
-        timestamp: Some(now()),
-        media_type: "image".into(),
-        filename: "image_20261104_220052.jpg".into(),
-        ..Default::default()
-    };
-    writer.store_message(&photo("A")).unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "image_20261104_220052.jpg", "A").unwrap(),
-        "image_20261104_220052.jpg"
-    );
-    // Two photos received in the same second: each gets its own file.
-    writer.store_message(&photo("B")).unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "image_20261104_220052.jpg", "B").unwrap(),
-        "image_20261104_220052_B.jpg"
-    );
-    // The message ID comes from the sender too.
-    writer
-        .store_message(&NewMessage {
-            filename: "notes".into(),
-            ..photo("../C")
-        })
-        .unwrap();
-    writer
-        .store_message(&NewMessage {
-            filename: "notes".into(),
-            ..photo("D")
-        })
-        .unwrap();
-    // An ID with unsafe characters is made safe, not cut down to its end.
-    assert_eq!(
-        download_name(&writer, chat, "notes", "../C").unwrap(),
-        "notes_.._C"
-    );
-    assert_eq!(
-        download_name(&writer, chat, "notes", "D").unwrap(),
-        "notes_D"
-    );
-    // Names that are made safe to the same name count as shared.
-    writer
-        .store_message(&NewMessage {
-            filename: "a/b.txt".into(),
-            ..photo("E")
-        })
-        .unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "a/b.txt", "E").unwrap(),
-        "b.txt",
-        "alone"
-    );
-    writer
-        .store_message(&NewMessage {
-            filename: "c\\b.txt".into(),
-            ..photo("F")
-        })
-        .unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "a/b.txt", "E").unwrap(),
-        "b_E.txt"
-    );
-    assert_eq!(
-        download_name(&writer, chat, "c\\b.txt", "F").unwrap(),
-        "b_F.txt"
-    );
+    // Each message has a folder of its own, also for IDs that differ only
+    // in case, and an ID cannot leave it.
+    assert_eq!(message_dir("3EB0").as_deref(), Some("33454230"));
+    assert_ne!(message_dir("abc"), message_dir("ABC"));
+    assert_eq!(message_dir("../C").as_deref(), Some("2e2e2f43"));
+    assert_eq!(message_dir(""), None);
+    assert_eq!(message_dir(&"A".repeat(65)), None);
+    assert!(message_dir(&"A".repeat(64)).is_some());
 }
 
 /// Downloads are readable by the owner only, in a private chat folder, and

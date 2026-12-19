@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **The MCP server no longer sends the bridge token**: it signs each request to
+  the bridge with it instead (`X-Bridge-Signature`: HMAC-SHA256 of the method,
+  path, body, a time and a one-time nonce). The bridge accepts a signature once
+  and only within a minute of its clock, and still accepts `X-Bridge-Token` from
+  other callers such as `curl`. **Restart the bridge** (`whatsapp-mcp service
+  install`) after updating: a new `serve` cannot reach a bridge that still runs
+  the old binary.
+- **Downloads in a folder per message**: `download_media` saves each file in
+  `<store>/<chat>/<message>/`, with the message ID in hex, instead of in the chat
+  folder. A file is only ever found for the message it belongs to, also on file
+  systems that ignore case. Files downloaded before stay where they are; asking
+  for them again downloads them into the new folder.
+- **Safer download names on Windows**: a sender's file name no longer keeps
+  characters that Windows reads as a drive or a stream (`:`), the other
+  characters Windows does not allow, trailing dots and spaces, or a device name
+  such as `NUL` or `COM1`.
+- **Message and reply IDs on one line**: the read tools put IDs, which another
+  person's client chooses, through the same cleaning as names.
+- **A message ID cannot replace another sender's message**: a message that
+  reuses the ID of a stored message from someone else in the same chat no longer
+  overwrites it.
 - **Harder to fake the end of a message** ([#152](https://github.com/erwinvaneijk/whatsapp-mcp/issues/152)).
   Text from others is now wrapped in a tag with a random part per run of
   `whatsapp-mcp serve`, such as `<message_content-3f9a0c1d2e4b5a67>`, named in
