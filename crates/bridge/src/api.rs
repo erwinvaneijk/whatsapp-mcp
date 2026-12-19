@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -522,20 +522,20 @@ pub fn allows<B: Backend>(allowlist: Option<&SendAllowlist>, backend: &B, chat: 
         .is_some_and(|other| list.contains(&other.to_non_ad().to_string()))
 }
 
-/// The file to send, symlinks resolved, only when
-/// it lies inside the media folder.
-pub fn allowed_media_path(media_dir: Option<&str>, path: &str) -> Result<PathBuf, String> {
+/// The file to send, opened, and its real path, only when the opened file
+/// lies inside the media folder. Read from the file, not the path.
+pub fn allowed_media_path(
+    media_dir: Option<&str>,
+    path: &str,
+) -> Result<(std::fs::File, PathBuf), String> {
     let Some(media_dir) = media_dir.filter(|d| !d.is_empty()) else {
         return Err("media sending is disabled: media_dir (WHATSAPP_MEDIA_DIR) is not set".into());
     };
     let root = std::fs::canonicalize(media_dir)
         .map_err(|e| format!("cannot resolve media_dir (WHATSAPP_MEDIA_DIR): {e}"))?;
-    let real =
-        std::fs::canonicalize(path).map_err(|e| format!("cannot resolve media path: {e}"))?;
-    if !real.starts_with(&root) {
-        return Err("media path is outside media_dir (WHATSAPP_MEDIA_DIR)".into());
-    }
-    Ok(real)
+    whatsapp_mcp_config::open_inside(&root, Path::new(path))
+        .map_err(|e| format!("cannot resolve media path: {e}"))?
+        .ok_or_else(|| "media path is outside media_dir (WHATSAPP_MEDIA_DIR)".into())
 }
 
 /// Serves the API on `address` until the task is stopped.

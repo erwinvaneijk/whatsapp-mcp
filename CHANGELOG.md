@@ -23,6 +23,12 @@
 - **A message ID cannot replace another sender's message**: a message that
   reuses the ID of a stored message from someone else in the same chat no longer
   overwrites it.
+- **Files to send are read from the file that was checked**: the bridge and
+  the voice note conversion open a file once and check where the open file
+  lies, so a link changed after the check cannot point them outside the media
+  folder (not yet on Windows, where the path is checked after opening).
+  ffmpeg now reads the file from its input, may only open plain files, and
+  only accepts audio formats, so a playlist cannot make it read other files.
 - **Harder to fake the end of a message** ([#152](https://github.com/erwinvaneijk/whatsapp-mcp/issues/152)).
   Text from others is now wrapped in a tag with a random part per run of
   `whatsapp-mcp serve`, such as `<message_content-3f9a0c1d2e4b5a67>`, named in

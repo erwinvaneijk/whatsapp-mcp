@@ -2528,6 +2528,7 @@ name = "whatsapp-mcp-config"
 version = "1.5.0"
 dependencies = [
  "hmac",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
