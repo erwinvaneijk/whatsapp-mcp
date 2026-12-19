@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
+
+Security fixes from an audit and from a reported advisory. The MCP server now
+signs its requests to the bridge, so **restart the bridge** after updating.
 
 - **The MCP server no longer sends the bridge token**: it signs each request to
   the bridge with it instead (`X-Bridge-Signature`: HMAC-SHA256 of the method,
