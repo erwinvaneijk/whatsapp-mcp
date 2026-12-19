@@ -19,6 +19,7 @@
 mod allowlist;
 mod error;
 mod logging;
+mod media;
 mod parse;
 mod signature;
 mod startup;
@@ -31,6 +32,7 @@ use std::path::{Path, PathBuf};
 pub use allowlist::SendAllowlist;
 pub use error::ConfigError;
 pub use logging::{LogFormat, LogLevel, LogOutput};
+pub use media::open_inside;
 pub use signature::{NONCE_LEN, SIGNATURE_HEADER, SIGNATURE_WINDOW, Signature, sign};
 pub use startup::Source;
 

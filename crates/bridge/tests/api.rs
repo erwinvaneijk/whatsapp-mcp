@@ -801,7 +801,7 @@ fn media_paths_must_be_inside_the_media_folder() {
     std::fs::write(media.join("a.jpg"), b"x").unwrap();
     std::fs::write(dir.path().join("outside.txt"), b"x").unwrap();
     let m = media.to_str().unwrap();
-    let ok = allowed_media_path(Some(m), media.join("a.jpg").to_str().unwrap()).unwrap();
+    let (_, ok) = allowed_media_path(Some(m), media.join("a.jpg").to_str().unwrap()).unwrap();
     assert!(ok.ends_with("a.jpg"));
     let err = |dir: Option<&str>, path: &std::path::Path| {
         allowed_media_path(dir, path.to_str().unwrap()).unwrap_err()

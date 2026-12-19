@@ -142,9 +142,10 @@ impl Live {
 
     /// Reads, uploads and describes a file from the media folder.
     async fn media_message(&self, media_path: &str, caption: &str) -> Result<wa::Message, String> {
-        let path = allowed_media_path(self.media_dir.as_deref(), media_path)
+        let (file, path) = allowed_media_path(self.media_dir.as_deref(), media_path)
             .map_err(|e| format!("Media path rejected: {e}"))?;
-        let data = tokio::fs::read(&path)
+        let mut data = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut tokio::fs::File::from_std(file), &mut data)
             .await
             .map_err(|e| format!("Error reading media file: {e}"))?;
         let (kind, mime) = send::media_kind(&path);
