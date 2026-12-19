@@ -242,6 +242,7 @@ pub async fn run(config: &Config, options: Options) -> Result<(), String> {
             store_dir: store.clone(),
             media_dir: settings.media_dir,
         }),
+        seen: Default::default(),
     });
     let mut server = listener.map(|listener| tokio::spawn(crate::api::serve_on(api, listener)));
     if server.is_some() {
@@ -724,8 +725,16 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
         (true, false) => format!("{direction} message stored"),
     });
     // Nobody types the wrapper tag by accident: it is an attempt to break
-    // out of the data the MCP server marks message text as.
-    if !source.is_from_me && TAG_IN_TEXT.is_match(&row.content) {
+    // out of the data the MCP server marks message text as. The sender's
+    // name and a file name reach the model too (#152).
+    let tagged = if TAG_IN_TEXT.is_match(&row.content) || TAG_IN_TEXT.is_match(&row.filename) {
+        Some("contains")
+    } else if TAG_IN_TEXT.is_match(&info.push_name) {
+        Some("has a sender name with")
+    } else {
+        None
+    };
+    if let Some(where_) = tagged.filter(|_| !source.is_from_me) {
         // The JID, not the push name: the sender chooses that, so it could
         // say anything. A LID means nothing to a person: add the number.
         let mut from = source.sender.to_non_ad_string();
@@ -739,7 +748,7 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
             shared,
             client,
             &format!(
-                "possible prompt injection: message {} from {from} in chat {chat_jid} contains the {UNTRUSTED_TAG} tag",
+                "possible prompt injection: message {} from {from} in chat {chat_jid} {where_} the {UNTRUSTED_TAG} tag",
                 info.id
             ),
         );

@@ -1,6 +1,51 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
+
+Security fixes from an audit and from a reported advisory. The MCP server now
+signs its requests to the bridge, so **restart the bridge** after updating.
+
+- **The MCP server no longer sends the bridge token**: it signs each request to
+  the bridge with it instead (`X-Bridge-Signature`: HMAC-SHA256 of the method,
+  path, body, a time and a one-time nonce). The bridge accepts a signature once
+  and only within a minute of its clock, and still accepts `X-Bridge-Token` from
+  other callers such as `curl`. **Restart the bridge** (`whatsapp-mcp service
+  install`) after updating: a new `serve` cannot reach a bridge that still runs
+  the old binary.
+- **Downloads in a folder per message**: `download_media` saves each file in
+  `<store>/<chat>/<message>/`, with the message ID in hex, instead of in the chat
+  folder. A file is only ever found for the message it belongs to, also on file
+  systems that ignore case. Files downloaded before stay where they are; asking
+  for them again downloads them into the new folder.
+- **Safer download names on Windows**: a sender's file name no longer keeps
+  characters that Windows reads as a drive or a stream (`:`), the other
+  characters Windows does not allow, trailing dots and spaces, or a device name
+  such as `NUL` or `COM1`.
+- **Message and reply IDs on one line**: the read tools put IDs, which another
+  person's client chooses, through the same cleaning as names.
+- **A message ID cannot replace another sender's message**: a message that
+  reuses the ID of a stored message from someone else in the same chat no longer
+  overwrites it.
+- **Files to send are read from the file that was checked**: the bridge and
+  the voice note conversion open a file once and check where the open file
+  lies, so a link changed after the check cannot point them outside the media
+  folder (not yet on Windows, where the path is checked after opening).
+  ffmpeg now reads the file from its input, may only open plain files, and
+  only accepts audio formats, so a playlist cannot make it read other files.
+- **Harder to fake the end of a message** ([#152](https://github.com/erwinvaneijk/whatsapp-mcp/issues/152)).
+  Text from others is now wrapped in a tag with a random part per run of
+  `whatsapp-mcp serve`, such as `<message_content-3f9a0c1d2e4b5a67>`, named in
+  the tool descriptions and server instructions, so a message cannot close it.
+  Copies of the tag are now also neutralised in chat, contact, sender and group
+  names, which anyone can choose, and lookalike spellings count as the tag
+  (fullwidth letters, other angle brackets, invisible characters in between).
+  The bridge alerts on the tag in a file name or the sender's name too.
+- **Downloads appear whole and are never overwritten**: a download is written
+  to a private temporary file of its own and then published under its name in
+  one step, so two downloads of the same file at once cannot mix, and the first
+  complete one stays. A file a sender named like a download in progress
+  (`.wa-part.…`) is saved with `_` for its first dot. Reported and fixed by
+  @henryabra.
 
 - **Plugin 1.5.0**: the plugin downloads the 1.5.0 binaries (pinned checksums
   updated with `scripts/bump-plugin.sh`), with `get_activity_report` and the

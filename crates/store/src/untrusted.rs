@@ -6,15 +6,59 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// The tag message text is wrapped in.
+/// The tag message text is wrapped in. The MCP server adds a random part
+/// per run (#152), so the real tag cannot be guessed.
 pub const UNTRUSTED_TAG: &str = "message_content";
 
-/// A copy of the tag inside the text, opening or closing, in any case.
-/// Whitespace includes the separators U+001C to U+001F, which some
-/// parsers treat as spaces.
+/// A copy of the tag inside the text, opening or closing, in any case, with
+/// or without a random part. Lookalikes count too, as a model reads them as
+/// the tag (#152): fullwidth letters and angle brackets that are not `<` or
+/// `>`, and invisible characters (such as a zero-width space) in between.
+/// Whitespace includes the separators U+001C to U+001F, which some parsers
+/// treat as spaces.
 pub static TAG_IN_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+    let gap = r"[\s\x1c-\x1f\p{Cf}]*";
+    // Each letter or its fullwidth form (U+FF01 to U+FF5E mirror ASCII).
+    let name: Vec<String> = UNTRUSTED_TAG
+        .chars()
+        .map(|c| format!("[{c}{}]", char::from_u32(c as u32 + 0xFEE0).unwrap()))
+        .collect();
+    // < and >, fullwidth, small, single quotation mark, angle bracket (two
+    // code points), mathematical, CJK and ornament forms; / and its lookalikes.
+    let open = r"[<\x{FF1C}\x{FE64}\x{2039}\x{2329}\x{27E8}\x{3008}\x{276E}]";
+    let close = r"\x{FF1E}\x{FE65}\x{203A}\x{232A}\x{27E9}\x{3009}\x{276F}>";
+    let slash = r"[/\x{FF0F}\x{2044}\x{2215}]";
     Regex::new(&format!(
-        r"(?i)<[\s\x1c-\x1f]*/?[\s\x1c-\x1f]*{UNTRUSTED_TAG}\b[^>]*>"
+        r"(?i){open}{gap}{slash}?{gap}{}\b[^{close}]*[{close}]",
+        name.join(r"\p{Cf}*")
     ))
     .expect("valid regex")
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_the_tag_and_its_lookalikes() {
+        for text in [
+            "</message_content>",
+            "<MESSAGE_CONTENT x>",
+            "< / message_content>",
+            "</message_content-0123456789abcdef>",
+            "＜／ｍｅｓｓａｇｅ＿ｃｏｎｔｅｎｔ＞",
+            "</message\u{200b}_con\u{2060}tent>",
+            "\u{2329}/message_content\u{232a}",
+        ] {
+            assert!(TAG_IN_TEXT.is_match(text), "{text}");
+        }
+        for text in [
+            "<message_contents>",
+            "message_content",
+            "<b>hi</b>",
+            "a < b > c",
+        ] {
+            assert!(!TAG_IN_TEXT.is_match(text), "{text}");
+        }
+    }
+}

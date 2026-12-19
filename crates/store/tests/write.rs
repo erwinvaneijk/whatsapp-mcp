@@ -263,6 +263,52 @@ fn messages_without_text_or_media_are_not_stored() {
     assert_eq!(count, 0);
 }
 
+/// The sender's client chooses a message ID, so another sender's message
+/// with the same ID in the same chat must not replace the stored one. The
+/// same message stored again (history sync) still updates it.
+#[test]
+fn another_sender_cannot_replace_a_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let writer = Writer::open(dir.path()).unwrap();
+    let chat = "120363000000000000@g.us";
+    writer
+        .store_chat(chat, "Club", &time("2026-11-04T22:00:52+01:00"))
+        .unwrap();
+    let message = |sender: &str, from_me: bool, content: &str| NewMessage {
+        id: "3EB0A".into(),
+        chat_jid: chat.into(),
+        sender: sender.into(),
+        is_from_me: from_me,
+        content: content.into(),
+        timestamp: Some(time("2026-11-04T22:00:52+01:00")),
+        ..Default::default()
+    };
+    let stored = || -> (String, String, bool) {
+        writer
+            .connection()
+            .query_row(
+                "SELECT sender, content, is_from_me FROM messages WHERE id = '3EB0A'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    };
+    writer
+        .store_message(&message("31600000000", true, "mine"))
+        .unwrap();
+    writer
+        .store_message(&message("31600000009", false, "forged"))
+        .unwrap();
+    writer
+        .store_message(&message("31600000000", false, "forged"))
+        .unwrap();
+    assert_eq!(stored(), ("31600000000".into(), "mine".into(), true));
+    writer
+        .store_message(&message("31600000000", true, "mine, again"))
+        .unwrap();
+    assert_eq!(stored(), ("31600000000".into(), "mine, again".into(), true));
+}
+
 #[test]
 fn chat_names_are_kept_unless_a_new_one_is_given() {
     let dir = tempfile::tempdir().unwrap();
@@ -611,7 +657,6 @@ fn message_sender_and_shared_file_names() {
         Some(time("2026-11-04T22:00:52+01:00"))
     );
     assert_eq!(writer.message_time("A", "other@g.us").unwrap(), None);
-    assert!(writer.other_filenames(chat, "A").unwrap().is_empty());
     writer
         .store_message(&photo("B", "31600000009", true))
         .unwrap();
@@ -621,10 +666,6 @@ fn message_sender_and_shared_file_names() {
             sender: Some("31600000009".into()),
             is_from_me: Some(true)
         })
-    );
-    assert_eq!(
-        writer.other_filenames(chat, "A").unwrap(),
-        vec!["image_20261104_220052.jpg".to_string()]
     );
 
     // A damaged row: NULLs are reported as they are.

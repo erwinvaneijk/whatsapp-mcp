@@ -48,7 +48,7 @@ The media folder gets `photo.jpg` and `voice.ogg` (the first page of a real Opus
 | `unconfigured` | No bridge token and no media folder. |
 | `no_database` | No `messages.db` in the store folder: the read tools give an error. |
 
-A profile can set `env`, `config` (text of the config file), `tz`, `fts`, `messages_db` (default `true`; `false` leaves it out), `token`, `media_dir`, `full_control` (default `true`: `WHATSAPP_FULL_CONTROL=1`), `bridge` (`"down"`) and `normalize` (regular expressions applied to results, for text that differs per run, such as a connection error from the OS).
+A profile can set `env`, `config` (text of the config file), `tz`, `fts`, `messages_db` (default `true`; `false` leaves it out), `token`, `media_dir`, `full_control` (default `true`: `WHATSAPP_FULL_CONTROL=1`), `bridge` (`"down"`) and `normalize` (regular expressions applied to results, for text that differs per run, such as a connection error from the OS). Every profile also turns the random part of the tag around text from others (`message_content-` and 16 hex digits) back into `message_content`, in the results and the server's instructions and tools.
 
 ## Cases
 

@@ -294,9 +294,25 @@ fn starts_with_opus_head(path: &Path) -> bool {
     start.get(data..data + 8) == Some(b"OpusHead".as_slice())
 }
 
+/// The demuxers ffmpeg may use for a voice note: audio formats only, so a
+/// playlist or concat list cannot make it read other files.
+const AUDIO_FORMATS: &str =
+    "ogg,mp3,wav,w64,flac,aac,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,amr,caf,aiff";
+
+/// ffmpeg reads the input from its standard input, which is the checked file.
+#[cfg(unix)]
+const STDIN: &str = "/dev/stdin"; // a file, so ffmpeg can seek in it (m4a)
+#[cfg(not(unix))]
+const STDIN: &str = "pipe:0";
+
 /// Converts audio to Opus in an Ogg container with ffmpeg, as WhatsApp
-/// voice notes need: 32 kbit/s, 24 kHz, tuned for voice.
+/// voice notes need: 32 kbit/s, 24 kHz, tuned for voice. `dir` is the
+/// media folder: the input is opened once and must lie inside it.
 fn convert_to_opus_ogg(input: &str, dir: &str) -> Result<tempfile::TempPath, String> {
+    let root = std::fs::canonicalize(dir).map_err(|e| format!("cannot resolve {dir}: {e}"))?;
+    let (source, _) = whatsapp_mcp_config::open_inside(&root, Path::new(input))
+        .map_err(|e| format!("cannot open {input}: {e}"))?
+        .ok_or("the file is not inside media_dir (WHATSAPP_MEDIA_DIR)")?;
     let file = tempfile::Builder::new()
         .prefix("tmp")
         .suffix(".ogg")
@@ -304,11 +320,18 @@ fn convert_to_opus_ogg(input: &str, dir: &str) -> Result<tempfile::TempPath, Str
         .map_err(|e| format!("cannot create a temporary file in {dir}: {e}"))?
         .into_temp_path();
     let output = Command::new("ffmpeg")
-        .args(["-i", input])
+        .args([
+            "-protocol_whitelist",
+            "file,pipe",
+            "-format_whitelist",
+            AUDIO_FORMATS,
+        ])
+        .args(["-i", STDIN])
         .args(["-c:a", "libopus", "-b:a", "32k", "-ar", "24000"])
         .args(["-application", "voip", "-vbr", "on"])
         .args(["-compression_level", "10", "-frame_duration", "60", "-y"])
         .arg(file.as_os_str())
+        .stdin(source)
         .output()
         .map_err(|e| format!("cannot run ffmpeg: {e}"))?;
     if !output.status.success() {
@@ -536,6 +559,31 @@ mod tests {
         assert_eq!(temp_oggs(dir.path()), 1);
         drop(converted);
         assert_eq!(temp_oggs(dir.path()), 0);
+
+        // A list that names other files is not audio, whatever its name.
+        let list = dir.path().join("list.wav");
+        std::fs::write(&list, "ffconcat version 1.0\nfile voice.wav\n").unwrap();
+        let refused = convert_to_opus_ogg(list.to_str().unwrap(), dir.path().to_str().unwrap());
+        assert!(refused.unwrap_err().contains("whitelist"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn conversion_reads_only_inside_the_media_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("media");
+        std::fs::create_dir(&media).unwrap();
+        std::fs::write(dir.path().join("secret.wav"), b"x").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("secret.wav"), media.join("link.wav")).unwrap();
+        let refused = convert_to_opus_ogg(
+            media.join("link.wav").to_str().unwrap(),
+            media.to_str().unwrap(),
+        );
+        assert_eq!(
+            refused.unwrap_err(),
+            "the file is not inside media_dir (WHATSAPP_MEDIA_DIR)"
+        );
+        assert_eq!(temp_oggs(&media), 0);
     }
 
     #[test]
