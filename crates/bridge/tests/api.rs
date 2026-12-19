@@ -11,7 +11,7 @@ use hyper::{Method, Request};
 use whatsapp_mcp_bridge::{
     Api, Backend, Downloaded, GroupInfo, GroupMember, Jid, SendRequest, allowed_media_path, allows,
 };
-use whatsapp_mcp_config::SendAllowlist;
+use whatsapp_mcp_config::{SIGNATURE_HEADER, SendAllowlist, sign};
 
 const TOKEN: &str = "tttttttttttttttttttttttttttttttt";
 
@@ -141,6 +141,7 @@ fn api(fake: Fake, allowlist: &str) -> Api<Fake> {
         allowlist: SendAllowlist::parse(allowlist).unwrap(),
         log_content: false,
         backend: Arc::new(fake),
+        seen: Default::default(),
     }
 }
 
@@ -848,4 +849,74 @@ async fn serves_over_http() {
         ),
         "{answer}"
     );
+}
+
+/// serve signs its requests instead of sending the token. A signature is
+/// accepted once, only near the bridge's clock, and only for the method,
+/// path and body it was made for.
+#[tokio::test]
+async fn signed_requests() {
+    let a = api(Fake::default(), "");
+    let body = r#"{"recipient":"31612345678","message":"hi"}"#;
+    let now = jiff::Timestamp::now().as_second();
+    let nonce = |n: u8| format!("{n:032x}");
+    let signed = |header: String, path: &str, body: &str| {
+        Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .header(SIGNATURE_HEADER, header)
+            .header("Content-Type", "application/json")
+            .body(Full::new(Bytes::from(body.to_string())))
+            .unwrap()
+    };
+    let status = |answer: hyper::Response<Full<Bytes>>| answer.status().as_u16();
+    let good = sign(TOKEN, "POST", "/api/send", now, &nonce(1), body.as_bytes());
+    assert_eq!(
+        status(a.handle(signed(good.clone(), "/api/send", body)).await),
+        200
+    );
+    // The same request again: refused.
+    assert_eq!(status(a.handle(signed(good, "/api/send", body)).await), 401);
+    // Another path, another body, another token: refused.
+    let to_send = sign(TOKEN, "POST", "/api/send", now, &nonce(2), body.as_bytes());
+    assert_eq!(
+        status(a.handle(signed(to_send.clone(), "/api/delete", body)).await),
+        401
+    );
+    assert_eq!(
+        status(a.handle(signed(to_send, "/api/send", "{}")).await),
+        401
+    );
+    let other = sign(
+        "another token of 32 characters!!",
+        "POST",
+        "/api/send",
+        now,
+        &nonce(3),
+        body.as_bytes(),
+    );
+    assert_eq!(
+        status(a.handle(signed(other, "/api/send", body)).await),
+        401
+    );
+    // Too old or too far ahead.
+    for time in [now - 61, now + 61] {
+        let late = sign(TOKEN, "POST", "/api/send", time, &nonce(4), body.as_bytes());
+        assert_eq!(status(a.handle(signed(late, "/api/send", body)).await), 401);
+    }
+    // A malformed signature, and a wrong raw token next to a good signature.
+    assert_eq!(
+        status(
+            a.handle(signed("t=1,n=2,s=3".into(), "/api/send", body))
+                .await
+        ),
+        401
+    );
+    let fine = sign(TOKEN, "POST", "/api/send", now, &nonce(5), body.as_bytes());
+    let mut both = signed(fine, "/api/send", body);
+    both.headers_mut()
+        .insert("X-Bridge-Token", "wrong".parse().unwrap());
+    assert_eq!(status(a.handle(both).await), 401);
+    // Only the first request reached the backend.
+    assert_eq!(a.backend.calls.lock().unwrap().len(), 1);
 }

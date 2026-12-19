@@ -242,6 +242,7 @@ pub async fn run(config: &Config, options: Options) -> Result<(), String> {
             store_dir: store.clone(),
             media_dir: settings.media_dir,
         }),
+        seen: Default::default(),
     });
     let mut server = listener.map(|listener| tokio::spawn(crate::api::serve_on(api, listener)));
     if server.is_some() {

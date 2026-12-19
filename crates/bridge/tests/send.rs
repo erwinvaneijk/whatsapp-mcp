@@ -9,8 +9,8 @@ use jiff::{SignedDuration, ZonedDateTime};
 use whatsapp_mcp_bridge::Jid;
 use whatsapp_mcp_bridge::send::{
     EDIT_WINDOW, Kind, SenderError, Uploaded, Voice, analyze_ogg_opus, attach_context_info,
-    context_info, direct_path_from_url, download_name, edit_refusal, media_kind, media_message,
-    mention_jids, original_sender, outgoing_chat_jid, placeholder_waveform, safe_chat_dir,
+    context_info, direct_path_from_url, edit_refusal, media_kind, media_message, mention_jids,
+    message_dir, original_sender, outgoing_chat_jid, placeholder_waveform, safe_chat_dir,
     safe_name, sent_message, stored_chat_jid, stored_sender,
 };
 use whatsapp_mcp_store::{NewMessage, Writer};
@@ -649,9 +649,19 @@ fn download_names_are_safe_and_distinct() {
     assert_eq!(safe_name("..\\..\\x.exe"), "x.exe");
     assert_eq!(safe_name("dir/"), "dir");
     assert_eq!(safe_name("a\u{1b}[31m.txt"), "a[31m.txt");
-    for bad in ["", ".", "..", "/", "\u{7}"] {
+    for bad in ["", ".", "..", "/", "\u{7}", " . "] {
         assert_eq!(safe_name(bad), "file", "{bad:?}");
     }
+    // Nothing that Windows reads as a drive, a stream or a device.
+    assert_eq!(safe_name("C:evil.dll"), "C_evil.dll");
+    assert_eq!(safe_name("a.txt:stream"), "a.txt_stream");
+    assert_eq!(safe_name("<>\"|?*.txt"), "______.txt");
+    assert_eq!(safe_name("report.pdf. . "), "report.pdf");
+    assert_eq!(safe_name("NUL"), "_NUL");
+    assert_eq!(safe_name("con.txt"), "_con.txt");
+    assert_eq!(safe_name("com1.tar.gz"), "_com1.tar.gz");
+    assert_eq!(safe_name("console.txt"), "console.txt");
+    assert_eq!(safe_name("COM10"), "COM10");
 
     assert_eq!(
         safe_chat_dir("31612345678@s.whatsapp.net"),
@@ -661,77 +671,14 @@ fn download_names_are_safe_and_distinct() {
     assert_eq!(safe_chat_dir(".."), "_");
     assert_eq!(safe_chat_dir(""), "_");
 
-    let (_dir, writer) = store();
-    let chat = "120363000000000000@g.us";
-    writer.store_chat(chat, "Book club", &earlier()).unwrap();
-    let photo = |id: &str| NewMessage {
-        id: id.into(),
-        chat_jid: chat.into(),
-        sender: "1".into(),
-        timestamp: Some(now()),
-        media_type: "image".into(),
-        filename: "image_20261104_220052.jpg".into(),
-        ..Default::default()
-    };
-    writer.store_message(&photo("A")).unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "image_20261104_220052.jpg", "A").unwrap(),
-        "image_20261104_220052.jpg"
-    );
-    // Two photos received in the same second: each gets its own file.
-    writer.store_message(&photo("B")).unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "image_20261104_220052.jpg", "B").unwrap(),
-        "image_20261104_220052_B.jpg"
-    );
-    // The message ID comes from the sender too.
-    writer
-        .store_message(&NewMessage {
-            filename: "notes".into(),
-            ..photo("../C")
-        })
-        .unwrap();
-    writer
-        .store_message(&NewMessage {
-            filename: "notes".into(),
-            ..photo("D")
-        })
-        .unwrap();
-    // An ID with unsafe characters is made safe, not cut down to its end.
-    assert_eq!(
-        download_name(&writer, chat, "notes", "../C").unwrap(),
-        "notes_.._C"
-    );
-    assert_eq!(
-        download_name(&writer, chat, "notes", "D").unwrap(),
-        "notes_D"
-    );
-    // Names that are made safe to the same name count as shared.
-    writer
-        .store_message(&NewMessage {
-            filename: "a/b.txt".into(),
-            ..photo("E")
-        })
-        .unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "a/b.txt", "E").unwrap(),
-        "b.txt",
-        "alone"
-    );
-    writer
-        .store_message(&NewMessage {
-            filename: "c\\b.txt".into(),
-            ..photo("F")
-        })
-        .unwrap();
-    assert_eq!(
-        download_name(&writer, chat, "a/b.txt", "E").unwrap(),
-        "b_E.txt"
-    );
-    assert_eq!(
-        download_name(&writer, chat, "c\\b.txt", "F").unwrap(),
-        "b_F.txt"
-    );
+    // Each message has a folder of its own, also for IDs that differ only
+    // in case, and an ID cannot leave it.
+    assert_eq!(message_dir("3EB0").as_deref(), Some("33454230"));
+    assert_ne!(message_dir("abc"), message_dir("ABC"));
+    assert_eq!(message_dir("../C").as_deref(), Some("2e2e2f43"));
+    assert_eq!(message_dir(""), None);
+    assert_eq!(message_dir(&"A".repeat(65)), None);
+    assert!(message_dir(&"A".repeat(64)).is_some());
 }
 
 /// Downloads are readable by the owner only, in a private chat folder, and
@@ -751,12 +698,48 @@ fn downloads_are_private() {
     assert_eq!(mode(&chat_dir), 0o700);
 
     let file = chat_dir.join("image_20261104_220052.jpg");
-    // A part left by an interrupted download is replaced, not appended to.
-    std::fs::write(chat_dir.join("image_20261104_220052.jpg.part"), "stale").unwrap();
     save_private(&file, b"photo").unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), b"photo");
     assert_eq!(mode(&file), 0o600);
-    assert!(!chat_dir.join("image_20261104_220052.jpg.part").exists());
+    assert_eq!(std::fs::read_dir(&chat_dir).unwrap().count(), 1);
+}
+
+#[test]
+fn concurrent_downloads_publish_one_complete_file_without_temporary_files() {
+    use std::sync::Barrier;
+    use whatsapp_mcp_bridge::send::save_private;
+    let store = tempfile::tempdir().unwrap();
+    let path = store.path().join("download.bin");
+    let first = vec![b'a'; 1024 * 1024];
+    let second = vec![b'b'; 1024 * 1024 + 17];
+    let start = Barrier::new(2);
+    let save = |data: &[u8]| {
+        start.wait();
+        save_private(&path, data)
+    };
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| save(&first));
+        let b = scope.spawn(|| save(&second));
+        a.join().unwrap().unwrap();
+        b.join().unwrap().unwrap();
+    });
+    let saved = std::fs::read(&path).unwrap();
+    assert!(saved == first || saved == second);
+    assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 1);
+    save_private(&path, b"a later download must keep the winner").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn failed_download_publish_cleans_up_its_temporary_file() {
+    use whatsapp_mcp_bridge::send::save_private;
+    let store = tempfile::tempdir().unwrap();
+    let path = store.path().join("destination-is-a-directory");
+    std::fs::create_dir(&path).unwrap();
+    assert!(save_private(&path, b"complete but cannot be published").is_err());
+    assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 1);
+    assert!(path.is_dir());
 }
 
 /// Only my own text messages are edited, and only within WhatsApp's edit
@@ -791,4 +774,66 @@ fn edit_refusals() {
         Some("This message is too old to edit: WhatsApp allows edits for 20 minutes after sending")
     );
     assert!(edit_refusal(true, "", None, fresh).is_some());
+}
+
+/// A sender cannot name a file like a download in progress: it would be
+/// its own temporary file (saved, then removed), or another download's
+/// partial file would pass for it.
+#[test]
+fn downloads_never_have_a_partial_name() {
+    use whatsapp_mcp_bridge::send::{PARTIAL_PREFIX, save_private};
+    let own = format!("{PARTIAL_PREFIX}{}.0", std::process::id());
+    // In any case: some file systems take .WA-PART. for .wa-part. too.
+    let long = format!(".Wa-Part.{}", "a".repeat(246));
+    assert_eq!(long.len(), 255);
+    for name in [
+        own.as_str(),
+        ".wa-part.1.0",
+        ".WA-PART.1.0",
+        "dir/.wa-part.x",
+        long.as_str(),
+    ] {
+        let base = name.rsplit('/').next().unwrap();
+        let safe = safe_name(name);
+        // The dot becomes `_`: no partial name, and no longer than it was.
+        assert_eq!(safe, format!("_{}", &base[1..]), "{name}");
+    }
+    for name in [
+        ".wa-part",
+        ".wa-partial.txt",
+        "x.wa-part.1.0",
+        ".wa-\u{e9}art.1",
+    ] {
+        assert_eq!(safe_name(name), name, "not the prefix");
+    }
+    // save_private refuses such a path itself, and leaves nothing behind.
+    let store = tempfile::tempdir().unwrap();
+    for name in [own.as_str(), ".WA-PART.1.0"] {
+        let error = save_private(&store.path().join(name), b"data").unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{name}");
+    }
+    assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 0);
+    // A name of 255 bytes still saves under its safe name.
+    save_private(&store.path().join(safe_name(&long)), b"long").unwrap();
+    std::fs::remove_file(store.path().join(safe_name(&long))).unwrap();
+    // The safe name saves as usual.
+    let path = store.path().join(safe_name(&own));
+    save_private(&path, b"data").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"data");
+    assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn downloads_allow_a_250_byte_destination_filename() {
+    use whatsapp_mcp_bridge::send::save_private;
+    let store = tempfile::tempdir().unwrap();
+    let filename = format!("{}.bin", "a".repeat(246));
+    assert_eq!(filename.len(), 250);
+    let path = store.path().join(filename);
+    save_private(&path, b"complete download with a long filename").unwrap();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"complete download with a long filename"
+    );
+    assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), 1);
 }

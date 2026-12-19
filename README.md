@@ -277,7 +277,11 @@ the MCP server share a secret, and it only sends files from one folder.
 
 - `WHATSAPP_BRIDGE_TOKEN`: a random secret of at least 32 characters. Set the
   same value for the bridge and for the MCP server. Every request must carry it
-  in an `X-Bridge-Token` header. Generate one with `head -c 32 /dev/urandom | base64`.
+  in an `X-Bridge-Token` header, or be signed with it. The MCP server signs
+  (`X-Bridge-Signature`: an HMAC-SHA256 of the request with a time and a
+  one-time nonce), so the token itself never leaves it: a program that listens on
+  the bridge's port while the bridge is down learns nothing it can use. Generate
+  one with `head -c 32 /dev/urandom | base64`.
 - `WHATSAPP_MEDIA_DIR`: the only directory `send_file` and `send_audio_message`
   may read from. Sending files is refused when it is unset.
 - The API listens on `127.0.0.1` only (port 8080, or the one in `bridge_address`;
@@ -490,7 +494,7 @@ Everything is in the store folder (`store_dir`; by default `~/.local/share/whats
 | --- | --- |
 | `messages.db` | Chats, messages (with a full-text index for searching), and contact names. Media is stored as details only: type, file name and the keys to download it. |
 | `session.db` | The WhatsApp session: the keys of this linked device. Anyone with this file has access to your account. |
-| `<chat>/<file>` | Media you downloaded, in a folder per chat. |
+| `<chat>/<message>/<file>` | Media you downloaded, in a folder per chat and per message (the message ID in hex). |
 
 The bridge restricts the store folder to your user: the folder is set to `0700`
 (also when it already exists), and the databases and downloaded media to `0600`.

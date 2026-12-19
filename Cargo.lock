@@ -2527,8 +2527,10 @@ dependencies = [
 name = "whatsapp-mcp-config"
 version = "1.5.0"
 dependencies = [
+ "hmac",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "yaml-rust2",
 ]

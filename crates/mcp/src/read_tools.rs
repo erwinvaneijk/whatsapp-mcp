@@ -384,19 +384,22 @@ pub fn format_message(db: &Db, message: &Message, show_chat_info: bool) -> Strin
         Some(chat) if show_chat_info => format!("[{time}] Chat: {} ", one_line(chat)),
         _ => format!("[{time}] "),
     };
+    // IDs come from the sender's client too: one line, like names.
+    let id = one_line(&message.id);
     let prefix = match message.media_type.as_deref().filter(|m| !m.is_empty()) {
         Some(media) => format!(
-            "[{media} - Message ID: {} - Chat JID: {}] ",
-            message.id, message.chat_jid
+            "[{} - Message ID: {id} - Chat JID: {}] ",
+            one_line(media),
+            one_line(&message.chat_jid)
         ),
-        None => format!("[Message ID: {}] ", message.id),
+        None => format!("[Message ID: {id}] "),
     };
     let reply = match message
         .quoted_message_id
         .as_deref()
         .filter(|q| !q.is_empty())
     {
-        Some(quoted) => format!(" (reply to {quoted})"),
+        Some(quoted) => format!(" (reply to {})", one_line(quoted)),
         None => String::new(),
     };
     let sender = if message.is_from_me {

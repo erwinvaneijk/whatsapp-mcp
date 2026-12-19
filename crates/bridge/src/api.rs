@@ -6,10 +6,11 @@
 //! WhatsApp sits behind the [`Backend`] trait, so everything here is tested
 //! without a connection.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
@@ -17,7 +18,7 @@ use hyper::body::Body;
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde::{Deserialize, Serialize};
-use whatsapp_mcp_config::SendAllowlist;
+use whatsapp_mcp_config::{SIGNATURE_HEADER, SIGNATURE_WINDOW, SendAllowlist, Signature};
 
 use crate::jid::{GROUP_SERVER, Jid, LID_SERVER, USER_SERVER};
 use crate::log;
@@ -131,6 +132,9 @@ pub struct Api<B> {
     pub allowlist: Option<SendAllowlist>,
     pub log_content: bool,
     pub backend: Arc<B>,
+    /// The nonces of the signed requests within the time window, with their
+    /// time: each signature is accepted once.
+    pub seen: Mutex<HashMap<String, i64>>,
 }
 
 type Answer = Response<Full<Bytes>>;
@@ -142,17 +146,52 @@ impl<B: Backend> Api<B> {
         T: Body<Data = Bytes>,
         T::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
-        // The token first: without it, nothing else is revealed.
-        let given = request
-            .headers()
+        let (parts, body) = request.into_parts();
+        let unauthorized = || text(StatusCode::UNAUTHORIZED, "Unauthorized");
+        // The token, or a signature made with it, first: without it,
+        // nothing else is revealed. serve signs (whatever listens on the port
+        // then learns no token); other callers may send the token itself.
+        let now = jiff::Timestamp::now().as_second();
+        let token = parts
+            .headers
             .get("X-Bridge-Token")
-            .map(HeaderValue::as_bytes)
-            .unwrap_or_default();
-        if !constant_time_eq(given, self.token.as_bytes()) {
-            return text(StatusCode::UNAUTHORIZED, "Unauthorized");
+            .map(HeaderValue::as_bytes);
+        let signature = match token {
+            Some(given) if constant_time_eq(given, self.token.as_bytes()) => None,
+            Some(_) => return unauthorized(),
+            None => match parts
+                .headers
+                .get(SIGNATURE_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(Signature::parse)
+            {
+                Some(signature) if (now - signature.time).abs() <= SIGNATURE_WINDOW => {
+                    Some(signature)
+                }
+                _ => return unauthorized(),
+            },
+        };
+        // A signature covers the body, so it is read before anything else.
+        let body = match Limited::new(body, MAX_BODY).collect().await {
+            Ok(body) => body.to_bytes(),
+            Err(e) if e.is::<LengthLimitError>() => {
+                return invalid_request("the body is larger than 1 MiB");
+            }
+            Err(e) => return invalid_request(&e.to_string()),
+        };
+        if let Some(signature) = signature {
+            if !signature.verify(&self.token, parts.method.as_str(), parts.uri.path(), &body) {
+                return unauthorized();
+            }
+            let mut seen = self.seen.lock().expect("nonce list");
+            seen.retain(|_, time| (now - *time).abs() <= SIGNATURE_WINDOW);
+            if seen.insert(signature.nonce, signature.time).is_some() {
+                log::warning("Refused a signed request that was sent before");
+                return unauthorized();
+            }
         }
-        let is_json = request
-            .headers()
+        let is_json = parts
+            .headers
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.starts_with("application/json"));
@@ -162,7 +201,7 @@ impl<B: Backend> Api<B> {
                 "Content-Type must be application/json",
             );
         }
-        let path = request.uri().path().to_string();
+        let path = parts.uri.path().to_string();
         if !matches!(
             path.as_str(),
             "/api/send"
@@ -174,7 +213,7 @@ impl<B: Backend> Api<B> {
         ) {
             return text(StatusCode::NOT_FOUND, "Not found");
         }
-        if request.method() != Method::POST {
+        if parts.method != Method::POST {
             return text(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
         }
         // Downloading and reading a group send nothing to anyone.
@@ -193,13 +232,6 @@ impl<B: Backend> Api<B> {
                 },
             );
         }
-        let body = match Limited::new(request.into_body(), MAX_BODY).collect().await {
-            Ok(body) => body.to_bytes(),
-            Err(e) if e.is::<LengthLimitError>() => {
-                return invalid_request("the body is larger than 1 MiB");
-            }
-            Err(e) => return invalid_request(&e.to_string()),
-        };
         match path.as_str() {
             "/api/send" => self.send(&body).await,
             "/api/react" => self.react(&body).await,

@@ -20,6 +20,7 @@ mod allowlist;
 mod error;
 mod logging;
 mod parse;
+mod signature;
 mod startup;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +31,7 @@ use std::path::{Path, PathBuf};
 pub use allowlist::SendAllowlist;
 pub use error::ConfigError;
 pub use logging::{LogFormat, LogLevel, LogOutput};
+pub use signature::{NONCE_LEN, SIGNATURE_HEADER, SIGNATURE_WINDOW, Signature, sign};
 pub use startup::Source;
 
 /// The environment variable that names the configuration file.
