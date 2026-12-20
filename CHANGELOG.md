@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Plugin 1.6.0**: the plugin downloads the 1.6.0 binaries (pinned checksums
+  updated with `scripts/bump-plugin.sh`), with the security fixes of 1.6.0.
+  After `claude plugin update`, start a new session and run `whatsapp-mcp
+  service install` to restart the bridge on it: the new MCP server signs its
+  requests, and a bridge on the old binary refuses them.
+
 ## 1.6.0
 
 Security fixes from an audit and from a reported advisory. The MCP server now
