@@ -17,6 +17,13 @@
   `file_path`, as in other text from others, and `whatsapp-mcp serve` no longer
   logs the file path or the bridge's error text, which can hold the file name;
   the bridge logs those with `log_content`.
+- **Invisible characters** ([#163](https://github.com/erwinvaneijk/whatsapp-mcp/issues/163),
+  [#165](https://github.com/erwinvaneijk/whatsapp-mcp/issues/165)): the logs
+  turn the Unicode line and paragraph separators into spaces and drop the bidi
+  controls, so text from others cannot fake or reorder log lines in a viewer
+  that honours them. A copy of the `<message_content>` tag with a joiner, a
+  variation selector or a combining mark in it or after its name now counts as
+  the tag too.
 - **Plugin 1.6.0**: the plugin downloads the 1.6.0 binaries (pinned checksums
   updated with `scripts/bump-plugin.sh`), with the security fixes of 1.6.0.
   After `claude plugin update`, start a new session and run `whatsapp-mcp

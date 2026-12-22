@@ -22,10 +22,16 @@ pub fn terminal(text: &str) {
     eprintln!("{text}");
 }
 
-/// Removes control characters (C0, DEL and C1), so text from others cannot
-/// move the cursor or fake extra lines in a terminal or log.
+/// Removes control characters (C0, DEL and C1), the Unicode line and
+/// paragraph separators and the bidi controls, so text from others cannot
+/// move the cursor, fake extra lines or reorder text in a terminal or log.
 pub fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).collect()
+    text.chars()
+        .filter(|&c| {
+            !c.is_control()
+                && !matches!(c, '\u{2028}' | '\u{2029}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect()
 }
 
 /// An ID that someone else chose, for an alert: as it is when it is short
@@ -104,5 +110,6 @@ mod tests {
     fn control_characters_are_removed() {
         assert_eq!(clean("a\u{1b}[31mb\nc\u{7f}d\u{85}e"), "a[31mbcde");
         assert_eq!(clean("Noor 👍 café"), "Noor 👍 café");
+        assert_eq!(clean("a\u{2028}b\u{202E}c\u{2068}d"), "abcd");
     }
 }
