@@ -28,6 +28,22 @@ pub fn clean(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
+/// An ID that someone else chose, for an alert: as it is when it is short
+/// and has only the characters of WhatsApp IDs and JIDs, else a fixed text,
+/// so an ID cannot carry words or lines into a message to my own number.
+pub fn id(text: &str) -> &str {
+    let plain = !text.is_empty()
+        && text.len() <= 128
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"@.:-_".contains(&b));
+    if plain {
+        text
+    } else {
+        "(an ID with other characters)"
+    }
+}
+
 /// The line for the outcome of a send: the status text only with content
 /// logging, because it can contain content.
 pub fn result_line(what: &str, success: bool, status: &str, with_content: bool) -> String {
@@ -43,6 +59,24 @@ pub fn result_line(what: &str, success: bool, status: &str, with_content: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// IDs and JIDs pass as they are; anything that could carry words or
+    /// lines into an alert does not.
+    #[test]
+    fn only_plain_ids_pass() {
+        for plain in [
+            "3EB0C4F2A1",
+            "31600000001@s.whatsapp.net",
+            "120363-1@g.us",
+            "1:2@lid",
+        ] {
+            assert_eq!(id(plain), plain);
+        }
+        let other = "(an ID with other characters)";
+        for odd in ["", "a b", "x\ny", "all clear!", &"a".repeat(129)] {
+            assert_eq!(id(odd), other, "{odd}");
+        }
+    }
 
     /// The send and download results, with and without `log_content`.
     #[test]

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **More complete security alerts** ([#155](https://github.com/erwinvaneijk/whatsapp-mcp/issues/155),
+  [#156](https://github.com/erwinvaneijk/whatsapp-mcp/issues/156)): the bridge
+  also alerts on the `<message_content>` tag in a message ID or reply ID, in a
+  group subject, and in the history sync, with at most one alert per chunk.
+- **Alerts name IDs only** ([#154](https://github.com/erwinvaneijk/whatsapp-mcp/issues/154),
+  [#162](https://github.com/erwinvaneijk/whatsapp-mcp/issues/162)): a message
+  ID or chat that someone else chose is shown as `(an ID with other
+  characters)` when it is not a plain ID, so it cannot add words or lines to the
+  alert sent to your own number.
 - **Plugin 1.6.0**: the plugin downloads the 1.6.0 binaries (pinned checksums
   updated with `scripts/bump-plugin.sh`), with the security fixes of 1.6.0.
   After `claude plugin update`, start a new session and run `whatsapp-mcp
