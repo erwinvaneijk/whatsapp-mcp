@@ -11,6 +11,12 @@
   ID or chat that someone else chose is shown as `(an ID with other
   characters)` when it is not a plain ID, so it cannot add words or lines to the
   alert sent to your own number.
+- **`download_media` output and logs** ([#157](https://github.com/erwinvaneijk/whatsapp-mcp/issues/157),
+  [#158](https://github.com/erwinvaneijk/whatsapp-mcp/issues/158)): a copy of
+  the `<message_content>` tag in the sender's file name is neutralised in
+  `file_path`, as in other text from others, and `whatsapp-mcp serve` no longer
+  logs the file path or the bridge's error text, which can hold the file name;
+  the bridge logs those with `log_content`.
 - **Plugin 1.6.0**: the plugin downloads the 1.6.0 binaries (pinned checksums
   updated with `scripts/bump-plugin.sh`), with the security fixes of 1.6.0.
   After `claude plugin update`, start a new session and run `whatsapp-mcp
