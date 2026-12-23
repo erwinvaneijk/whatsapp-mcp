@@ -45,6 +45,10 @@ jobs:
           output: sarif
           upload: never
 
+      # Kept next to the filtered file, to see what the filter dropped.
+      - name: Keep the unfiltered results
+        run: cp sarif/${{ matrix.language }}.sarif sarif/${{ matrix.language }}.unfiltered.sarif
+
       - name: Allow hard-coded secrets in test files only
         uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
         with:
@@ -57,14 +61,16 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sarif-${{ matrix.language }}
-          path: sarif/${{ matrix.language }}.sarif
+          path: sarif/${{ matrix.language }}*.sarif
           retention-days: 7
 
   upload:
     name: Upload (${{ matrix.language }})
     needs: analyze
-    # A pull request from a fork gets no token that can write security events.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
+    # A pull request from another repository gets no token that can write
+    # security events. (This repository is itself a fork, so head.repo.fork
+    # does not tell.)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
