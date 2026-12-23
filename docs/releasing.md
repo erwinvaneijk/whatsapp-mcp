@@ -10,6 +10,7 @@ A release has two parts: the `whatsapp-mcp` binaries, and then the Claude Code p
 2. Pull request to `dev-main`, and merge it when CI passes.
 3. Bring `main` up to `dev-main` (`main` is the latest release, see [Branches](branches.md#how-the-branches-work)).
 4. Tag `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`. The [release workflow](../.github/workflows/release.yml) builds the five binaries, checks each one's `--version` against the tag, and attaches them with `SHA256SUMS` to a **draft** release.
+   The macOS checks of pull requests are not required, so a missing macOS runner never blocks the release pull request. The release itself needs the macOS binaries: if a build job is cancelled because it got no runner ("not acquired by Runner"), re-run the failed jobs (`gh run rerun <run> --failed`).
 5. Check the draft: download the binary for your platform, check it against `SHA256SUMS`, run it. Then publish the release.
 
 ## 2. The plugin

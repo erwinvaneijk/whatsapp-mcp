@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   # Rust workspace (docs/archive/rust-1.0/plan.md, phase 2). Every release platform
-  # builds, lints and tests here; the toolchain comes from rust-toolchain.toml.
+  # builds, lints and tests here, macOS in macos.yml; the toolchain comes from
+  # rust-toolchain.toml.
   rust:
     name: Rust (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -24,10 +25,9 @@ jobs:
         include:
           - { name: Linux x86_64, os: ubuntu-latest }
           - { name: Linux arm64, os: ubuntu-24.04-arm }
-          # macOS arm64 runs in its own workflow (macos-arm64.yml): GitHub
-          # is often short of those runners, and a job that never gets one is
-          # cancelled, which would fail this whole run.
-          - { name: macOS x86_64, os: macos-15-intel }
+          # macOS runs in its own workflow (macos.yml): GitHub is often short
+          # of those runners, and a job that never gets one is cancelled, which
+          # would fail this whole run.
           - { name: Windows x86_64, os: windows-latest }
     defaults:
       run:
