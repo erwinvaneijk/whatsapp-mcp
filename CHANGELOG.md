@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.6.1
+
+Security fixes for alerts, `download_media`, logs and the CI workflows, from
+the rest of the audit. No change to the bridge API: restart the bridge to run
+the new alerts.
 
 - **More complete security alerts** ([#155](https://github.com/erwinvaneijk/whatsapp-mcp/issues/155),
   [#156](https://github.com/erwinvaneijk/whatsapp-mcp/issues/156)): the bridge
