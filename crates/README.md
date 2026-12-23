@@ -36,3 +36,4 @@ cargo deny check               # cargo install cargo-deny first
 - **`cargo deny check`** checks the dependencies for known vulnerabilities (the RustSec database), licenses, duplicates and where they come from. The rules are in [`deny.toml`](../deny.toml).
 - **No `unsafe`:** every crate forbids `unsafe` code (`[workspace.lints]` in [`Cargo.toml`](../Cargo.toml)).
 - **No stray output on stdout:** clippy warns about `println!`, because `serve` speaks MCP over stdout and any other output there breaks the protocol.
+- **Hard-coded secrets only in tests:** CodeQL ([`codeql.yml`](../.github/workflows/codeql.yml)) alerts on a hard-coded key, token or nonce everywhere except in test files: `crates/*/tests/` and `*_tests.rs`. A unit test that needs one goes in a `*_tests.rs` file next to the code (`#[cfg(test)] #[path = "x_tests.rs"] mod tests;`), not in an inline test module.
