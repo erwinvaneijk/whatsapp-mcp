@@ -8,6 +8,11 @@
   one-minute window is refused, and is never accepted twice.
 - **Nested copies of the tag**: a copy of the `<message_content>` tag inside
   another, unclosed copy is neutralised too, in message text and in names.
+- **Limits on the bridge's connections** ([#161](https://github.com/erwinvaneijk/whatsapp-mcp/issues/161)):
+  the bridge serves at most 64 connections at once, closes one that has not
+  sent a request's head within 10 seconds, and answers 408 when a body has not
+  arrived within 30 seconds, so a local program cannot hold the API busy
+  without the token.
 
 ## 1.6.1
 

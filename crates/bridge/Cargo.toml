@@ -34,4 +34,5 @@ workspace = true
 # which is already in the tree through whatsapp-rust.
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 tempfile = "3.27.0"
-tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util"] }
+# test-util: the paused clock, so tests of the time limits do not wait.
+tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "test-util"] }
