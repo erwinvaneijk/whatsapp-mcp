@@ -10,6 +10,13 @@ use regex::Regex;
 /// per run (#152), so the real tag cannot be guessed.
 pub const UNTRUSTED_TAG: &str = "message_content";
 
+/// The brackets that can open a copy of the tag: < and its lookalikes,
+/// fullwidth, small, single quotation mark, angle bracket (two code points),
+/// mathematical, CJK and ornament forms.
+pub const OPEN_BRACKETS: &[char] = &[
+    '<', '\u{FF1C}', '\u{FE64}', '\u{2039}', '\u{2329}', '\u{27E8}', '\u{3008}', '\u{276E}',
+];
+
 /// A copy of the tag inside the text, opening or closing, in any case, with
 /// or without a random part. Lookalikes count too, as a model reads them as
 /// the tag (#152): fullwidth letters and angle brackets that are not `<` or
@@ -25,9 +32,8 @@ pub static TAG_IN_TEXT: LazyLock<Regex> = LazyLock::new(|| {
         .chars()
         .map(|c| format!("[{c}{}]", char::from_u32(c as u32 + 0xFEE0).unwrap()))
         .collect();
-    // < and >, fullwidth, small, single quotation mark, angle bracket (two
-    // code points), mathematical, CJK and ornament forms; / and its lookalikes.
-    let open = r"[<\x{FF1C}\x{FE64}\x{2039}\x{2329}\x{27E8}\x{3008}\x{276E}]";
+    let open = format!("[{}]", String::from_iter(OPEN_BRACKETS));
+    // The closing forms of OPEN_BRACKETS; / and its lookalikes.
     let close = r"\x{FF1E}\x{FE65}\x{203A}\x{232A}\x{27E9}\x{3009}\x{276F}>";
     let slash = r"[/\x{FF0F}\x{2044}\x{2215}]";
     Regex::new(&format!(
