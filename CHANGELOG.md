@@ -37,6 +37,10 @@ with `~`.
   because the user saved no name for them, now starts with `~`, as WhatsApp
   shows it, so it cannot pass for a saved contact's name. The server's
   instructions say so.
+- **Plugin 1.7.0**: the plugin downloads the 1.7.0 binaries (pinned checksums
+  updated with `scripts/bump-plugin.sh`). After `claude plugin update`, start
+  a new session and run `whatsapp-mcp service install` to restart the bridge
+  on it.
 
 ## 1.6.1
 
