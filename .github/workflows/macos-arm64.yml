@@ -1,10 +1,11 @@
 name: macOS arm64
 
-# The Rust checks on macOS arm64, apart from the main CI workflow. GitHub is
-# often short of macOS arm64 runners; a job that gets none is cancelled after
-# 15 minutes in the queue ("not acquired by Runner of type hosted"). Here that
-# shows as a red run of its own, without failing CI. macOS x86_64, Linux and
-# Windows are checked in ci.yml and must pass.
+# The Rust checks on macOS arm64, apart from the main CI workflow. They run on
+# Bitrise Build Hub, as GitHub is often short of macOS runners; pull requests
+# from forks keep GitHub's runner (os), so outside code never runs on the
+# Bitrise machines. There, a job that gets no runner is cancelled after 15
+# minutes in the queue, which shows as a red run of its own, without failing
+# CI. macOS x86_64, Linux and Windows are checked in ci.yml and must pass.
 
 on:
   push:
@@ -20,10 +21,20 @@ permissions:
 jobs:
   rust:
     name: Rust (macOS arm64)
-    runs-on: macos-15
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-macos-pool-2' || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+
+      # Bitrise's Macs are Apple silicon and may lack rustup. macOS x86_64
+      # is cross-compiled there, and its tests and binary run under Rosetta.
+      - name: Install rustup if missing
+        if: runner.os == 'macOS'
+        run: |
+          command -v rustup >/dev/null || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          }
 
       - name: Install the pinned toolchain
         run: rustup toolchain install

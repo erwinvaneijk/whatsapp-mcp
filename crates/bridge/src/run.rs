@@ -716,30 +716,43 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
         ));
         return;
     }
-    if let Err(e) = writer.store_message(&row) {
-        log::warning(&format!(
-            "Failed to store message: {}",
-            log::clean(&e.to_string())
-        ));
-        return;
-    }
+    let stored = match writer.store_message(&row) {
+        Ok(stored) => stored,
+        Err(e) => {
+            log::warning(&format!(
+                "Failed to store message: {}",
+                log::clean(&e.to_string())
+            ));
+            return;
+        }
+    };
     let direction = if source.is_from_me { "→" } else { "←" };
-    log::line(&match (row.media_type.is_empty(), shared.log_content) {
-        (false, true) => format!(
-            "{direction} {}: [{}: {}] {}",
-            log::clean(&sender),
-            row.media_type,
-            log::clean(&row.filename),
-            log::clean(&row.content)
-        ),
-        (false, false) => format!("{direction} message stored [{}]", row.media_type),
-        (true, true) => format!(
-            "{direction} {}: {}",
-            log::clean(&sender),
-            log::clean(&row.content)
-        ),
-        (true, false) => format!("{direction} message stored"),
-    });
+    if stored {
+        log::line(&match (row.media_type.is_empty(), shared.log_content) {
+            (false, true) => format!(
+                "{direction} {}: [{}: {}] {}",
+                log::clean(&sender),
+                row.media_type,
+                log::clean(&row.filename),
+                log::clean(&row.content)
+            ),
+            (false, false) => format!("{direction} message stored [{}]", row.media_type),
+            (true, true) => format!(
+                "{direction} {}: {}",
+                log::clean(&sender),
+                log::clean(&row.content)
+            ),
+            (true, false) => format!("{direction} message stored"),
+        });
+    } else {
+        // Not someone else's message to replace (#182). The alerts below
+        // still run: the text reached the bridge.
+        log::warning(&format!(
+            "Not stored: message {} in {} has the ID of a stored message whose sender differs",
+            log::id(&info.id),
+            log::id(&chat_jid)
+        ));
+    }
     // Nobody types the wrapper tag by accident: it is an attempt to break
     // out of the data the MCP server marks message text as. The sender's
     // name and a file name reach the model too (#152).
@@ -906,7 +919,7 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
 
     // One transaction for the chunk: one commit instead of one per message,
     // and `serve` never reads half a chunk.
-    let mut stored = 0usize;
+    let (mut stored, mut skipped) = (0usize, 0usize);
     let writer = shared.writer();
     in_transaction(&writer, || {
         for (chat_jid, name, history) in &chats {
@@ -916,7 +929,8 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
             );
             for row in &history.messages {
                 match writer.store_message(row) {
-                    Ok(()) => stored += 1,
+                    Ok(true) => stored += 1,
+                    Ok(false) => skipped += 1,
                     Err(e) => log::warning(&format!(
                         "Failed to store history message: {}",
                         log::clean(&e.to_string())
@@ -927,6 +941,11 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
     });
     drop(writer);
     log::line(&format!("History sync complete. Stored {stored} messages."));
+    if skipped > 0 {
+        log::warning(&format!(
+            "History sync: {skipped} messages not stored, as stored messages with their IDs have another sender"
+        ));
+    }
     alert_on_history(shared, client, sync, &chats);
 }
 

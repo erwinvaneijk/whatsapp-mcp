@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\n  \"phone_number\": \"31600000002\",\n  \"name\": \"Tom B.\",\n  \"jid\": \"200000000000002@lid\"\n}",
+        "text": "{\n  \"phone_number\": \"31600000002\",\n  \"name\": \"~Tom B.\",\n  \"jid\": \"200000000000002@lid\"\n}",
         "type": "text"
       }
     ],
@@ -16,7 +16,7 @@
       "result": [
         {
           "jid": "200000000000002@lid",
-          "name": "Tom B.",
+          "name": "~Tom B.",
           "phone_number": "31600000002"
         }
       ]

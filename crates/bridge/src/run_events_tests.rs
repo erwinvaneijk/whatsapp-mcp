@@ -548,6 +548,65 @@ async fn a_history_sync_stores_conversations_names_and_lid_mappings() {
     assert!(shared.history_done.load(Ordering::Relaxed));
 }
 
+/// A group message stored live keeps the sender's user, while the history
+/// sync gives a participant's whole JID: the same sender either way, so the
+/// history's copy is stored, and another participant's is not (#182).
+#[tokio::test]
+async fn a_history_sync_stores_a_group_message_already_stored_live() {
+    let (_dir, shared) = shared();
+    let fake = fake();
+    handle(
+        &shared,
+        &fake,
+        live("G7", CLUB, MARIA, false, "Maria", text("hi")),
+    )
+    .await;
+    let in_group = |participant: &str, content: &str| {
+        let key = make!(wa::MessageKey {
+            id: Some("G7".to_string()),
+            from_me: Some(false),
+            participant: Some(participant.to_string()),
+        });
+        let web = make!(wa::WebMessageInfo {
+            key: key.into(),
+            message_timestamp: Some(1_793_829_600),
+            message: text(content).into(),
+        });
+        make!(wa::HistorySyncMsg {
+            message: web.into()
+        })
+    };
+    let conversation = make!(wa::Conversation {
+        id: CLUB.to_string(),
+        messages: vec![in_group(MARIA, "hi, from the history")],
+    });
+    let sync = make!(wa::HistorySync {
+        conversations: vec![conversation],
+    });
+    handle(&shared, &fake, history(&sync, Some(100))).await;
+    let row = |shared: &Shared| {
+        let rows = messages(shared);
+        assert_eq!(rows.len(), 1);
+        (rows[0].2.clone(), rows[0].3.clone())
+    };
+    assert_eq!(
+        row(&shared),
+        (MARIA.to_string(), "hi, from the history".to_string())
+    );
+    let conversation = make!(wa::Conversation {
+        id: CLUB.to_string(),
+        messages: vec![in_group(TOM_LID, "forged")],
+    });
+    let sync = make!(wa::HistorySync {
+        conversations: vec![conversation],
+    });
+    handle(&shared, &fake, history(&sync, Some(100))).await;
+    assert_eq!(
+        row(&shared),
+        (MARIA.to_string(), "hi, from the history".to_string())
+    );
+}
+
 #[tokio::test]
 async fn a_history_chunk_that_cannot_be_decoded_stores_nothing() {
     let (_dir, shared) = shared();

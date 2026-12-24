@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.bitrise && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-macos-pool-2' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -29,8 +29,11 @@ jobs:
           # not the newest runner's.
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
-          - { target: x86_64-apple-darwin, os: macos-15-intel }
-          - { target: aarch64-apple-darwin, os: macos-15 }
+          # macOS on Bitrise Build Hub (Apple silicon; x86_64 cross-compiled
+          # and checked under Rosetta). A pull request from a fork that
+          # changes this file keeps GitHub's runners (os).
+          - { target: x86_64-apple-darwin, os: macos-15-intel, bitrise: true }
+          - { target: aarch64-apple-darwin, os: macos-15, bitrise: true }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
     defaults:
       run:
@@ -38,8 +41,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Bitrise's Macs are Apple silicon and may lack rustup. macOS x86_64
+      # is cross-compiled there, and its tests and binary run under Rosetta.
+      - name: Install rustup if missing
+        if: runner.os == 'macOS'
+        run: |
+          command -v rustup >/dev/null || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          }
+
       - name: Install the pinned toolchain
         run: rustup toolchain install
+
+      - name: Build for macOS x86_64, and run under Rosetta
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: |
+          rustup target add x86_64-apple-darwin
+          arch -x86_64 /usr/bin/true || { echo "::error::Rosetta is missing: x86_64 code cannot run here"; exit 1; }
+          echo "CARGO_BUILD_TARGET=x86_64-apple-darwin" >> "$GITHUB_ENV"
 
       - name: Build
         run: cargo build --release --locked
@@ -47,7 +67,7 @@ jobs:
       # The binary must run, and on a tag report the tag's version.
       - name: Check the version
         run: |
-          version=$(target/release/whatsapp-mcp --version)
+          version=$(target/${CARGO_BUILD_TARGET:-.}/release/whatsapp-mcp --version)
           echo "$version"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             test "$version" = "whatsapp-mcp ${GITHUB_REF_NAME#v}"
@@ -61,7 +81,7 @@ jobs:
           if [[ "$TARGET" == *windows* ]]; then
             cp target/release/whatsapp-mcp.exe "dist/whatsapp-mcp-$TARGET.exe"
           else
-            cp target/release/whatsapp-mcp "dist/whatsapp-mcp-$TARGET"
+            cp "target/${CARGO_BUILD_TARGET:-.}/release/whatsapp-mcp" "dist/whatsapp-mcp-$TARGET"
           fi
 
       - uses: actions/upload-artifact@v7

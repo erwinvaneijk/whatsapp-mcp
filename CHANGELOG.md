@@ -1,6 +1,46 @@
 # Changelog
 
+## 1.7.0
+
+Security fixes from two reports and the rest of the audit, in place of a
+1.6.2. Restart the bridge to run them. **If your store is still in
+`whatsapp-bridge/store` in the folder you start from**, set `store_dir`
+first (see below). Contact names that the contact chose themselves now start
+with `~`.
+
+- **Signed requests and slow bodies**: the bridge checks a signed request's
+  time again once its body has arrived, and drops a nonce from its list only
+  when no request can still use it. A request whose body comes after the
+  one-minute window is refused, and is never accepted twice.
+- **Nested copies of the tag**: a copy of the `<message_content>` tag inside
+  another, unclosed copy is neutralised too, in message text and in names.
+- **Limits on the bridge's connections** ([#161](https://github.com/erwinvaneijk/whatsapp-mcp/issues/161)):
+  the bridge serves at most 64 connections at once, closes one that has not
+  sent a request's head within 10 seconds, and answers 408 when a body has not
+  arrived within 30 seconds, so a local program cannot hold the API busy
+  without the token.
+- **No store in the current folder** ([#166](https://github.com/erwinvaneijk/whatsapp-mcp/issues/166)):
+  the store folder from before 1.2, `whatsapp-bridge/store` in the folder a
+  command starts in, is no longer used, as anyone who can write to that folder
+  could put a store there. **If your store is still there**, set `store_dir` in
+  the configuration file to its absolute path; a warning names it while the
+  default store folder is empty. Without a home folder, `store_dir` or
+  `--store` is now required.
+- **Messages that are not stored are not logged as stored** ([#182](https://github.com/erwinvaneijk/whatsapp-mcp/issues/182)):
+  a message that reuses the ID of a stored message from another sender was
+  refused, but still logged as stored and counted in the history sync's
+  summary. It now gets a warning, and the summary counts only stored messages.
+  A group message stored live and sent again in a history sync is no longer
+  taken for another sender's: senders are compared by their user part.
+- **Push names start with ~** ([#164](https://github.com/erwinvaneijk/whatsapp-mcp/issues/164)):
+  a name that a contact chose themselves (a push or business name), shown
+  because the user saved no name for them, now starts with `~`, as WhatsApp
+  shows it, so it cannot pass for a saved contact's name. The server's
+  instructions say so.
+
 ## 1.6.1
+
+Not published: its release could not be built. Its changes are in 1.7.0.
 
 Security fixes for alerts, `download_media`, logs and the CI workflows, from
 the rest of the audit. No change to the bridge API: restart the bridge to run

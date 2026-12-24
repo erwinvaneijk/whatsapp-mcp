@@ -293,20 +293,37 @@ fn another_sender_cannot_replace_a_message() {
             )
             .unwrap()
     };
-    writer
-        .store_message(&message("31600000000", true, "mine"))
-        .unwrap();
-    writer
-        .store_message(&message("31600000009", false, "forged"))
-        .unwrap();
-    writer
-        .store_message(&message("31600000000", false, "forged"))
-        .unwrap();
+    let store = |sender: &str, from_me: bool, content: &str| {
+        writer
+            .store_message(&message(sender, from_me, content))
+            .unwrap()
+    };
+    // store_message says whether it stored the message (#182).
+    assert!(store("31600000000", true, "mine"));
+    assert!(!store("31600000009", false, "forged"));
+    assert!(!store("31600000009@s.whatsapp.net", false, "forged"));
+    assert!(!store("31600000000", false, "forged"));
     assert_eq!(stored(), ("31600000000".into(), "mine".into(), true));
-    writer
-        .store_message(&message("31600000000", true, "mine, again"))
-        .unwrap();
+    assert!(store("31600000000", true, "mine, again"));
     assert_eq!(stored(), ("31600000000".into(), "mine, again".into(), true));
+    // The same sender as a whole JID, as the history sync stores a group
+    // participant: the same message, so it is stored again.
+    assert!(store(
+        "31600000000@s.whatsapp.net",
+        true,
+        "from the history"
+    ));
+    assert_eq!(
+        stored(),
+        (
+            "31600000000@s.whatsapp.net".into(),
+            "from the history".into(),
+            true
+        )
+    );
+    assert!(store("31600000000", true, "live again"));
+    // Without text or media nothing is stored.
+    assert!(!store("31600000000", true, ""));
 }
 
 #[test]
@@ -445,12 +462,12 @@ fn written_data_reads_back_through_the_mcp_queries() {
         messages[0].timestamp.display(),
         "2026-11-04 22:00:52 +01:00"
     );
-    assert_eq!(messages[0].chat_name.as_deref(), Some("Tom B."));
+    assert_eq!(messages[0].chat_name.as_deref(), Some("~Tom B."));
     assert_eq!(
         db.names().phone_number("200000000000002@lid"),
         "31600000002"
     );
-    assert_eq!(db.sender_name("200000000000002"), "Tom B.");
+    assert_eq!(db.sender_name("200000000000002"), "~Tom B.");
 }
 
 #[test]

@@ -187,12 +187,13 @@ fn main() -> ExitCode {
     }
 }
 
-/// The store folder before 1.2, relative to the current folder. Still used
-/// when it holds a store and the new default does not (issue #74).
+/// The store folder before 1.2, relative to the current folder. Never used
+/// since 1.7 (#166): anyone who can write to the folder a command starts in
+/// could plant one. A store found there only gives a warning.
 const OLD_DEFAULT_STORE: &str = "whatsapp-bridge/store";
 
 /// The store folder, where it comes from (for the startup log), and a
-/// warning when it is the old default.
+/// warning when a store is left in the old place.
 #[derive(Debug, PartialEq, Eq)]
 struct StoreFolder {
     path: PathBuf,
@@ -241,8 +242,9 @@ fn holds_store(dir: &Path) -> bool {
 
 /// The store folder: `--store`, then `store_dir` (or `WHATSAPP_STORE_DIR`),
 /// then the default. The old default, `whatsapp-bridge/store` in the current
-/// folder, is used instead when it holds a store and the default does not,
-/// with a warning, so an existing setup keeps its history.
+/// folder, is not used: when it holds a store and the default does not, a
+/// warning says to set `store_dir` to it. Without a home folder there is no
+/// default, and the folder must be given.
 fn store_folder(
     flag: Option<PathBuf>,
     config: &Config,
@@ -264,26 +266,21 @@ fn store_folder(
         };
         return Ok(found(dir, &source));
     }
-    match default {
-        Some(new) if holds_store(&new) || !holds_store(old) => Ok(found(new, "default")),
-        Some(new) => {
-            let shown = std::path::absolute(old).unwrap_or_else(|_| old.to_path_buf());
-            Ok(StoreFolder {
-                warning: Some(format!(
-                    "Using the store in the current folder, {}, because the default store folder {} is empty. Set store_dir in the configuration file to the store's absolute path, so every command finds it whatever folder it starts in.",
-                    clean(&shown.display().to_string()),
-                    clean(&new.display().to_string()),
-                )),
-                path: old.to_path_buf(),
-                source: "the old default: whatsapp-bridge/store in the current folder".to_string(),
-            })
-        }
-        // No home folder: only the old default is left.
-        None => Ok(found(
-            old.to_path_buf(),
-            "default: no home folder, so in the current folder",
-        )),
+    let Some(new) = default else {
+        return Err(
+            "no home folder, so no default store folder: set store_dir in the configuration file, or give --store".to_string(),
+        );
+    };
+    let mut store = found(new, "default");
+    if !holds_store(&store.path) && holds_store(old) {
+        let shown = std::path::absolute(old).unwrap_or_else(|_| old.to_path_buf());
+        store.warning = Some(format!(
+            "The default store folder {} is empty, and the current folder holds a store in {}, which is no longer used. If it is yours, set store_dir in the configuration file to its absolute path.",
+            clean(&store.path.display().to_string()),
+            clean(&shown.display().to_string()),
+        ));
     }
+    Ok(store)
 }
 
 /// The bridge's API for `serve`, and where it comes from for the startup
@@ -495,20 +492,20 @@ mod tests {
         );
         let err = store_folder(None, &load(Some("relative/store")), None, &old).unwrap_err();
         assert!(err.contains("use an absolute path"), "{err}");
-        // No home folder: the old default.
-        let found = store_folder(None, &none, None, &old).unwrap();
-        assert_eq!(found.path, old);
-        assert_eq!(found.warning, None);
+        // No home folder: no default, and not the current folder (#166).
+        let err = store_folder(None, &none, None, &old).unwrap_err();
+        assert!(err.contains("set store_dir"), "{err}");
 
-        // Issue #74: an existing store in the old place is still found, with
-        // a warning, while the new default is empty.
+        // A store in the old place, in the current folder, is not used (#166),
+        // also while the new default is empty: only a warning names it.
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("messages.db"), b"").unwrap();
         let found = store_folder(None, &none, Some(default.clone()), &old).unwrap();
-        assert_eq!(found.path, old);
+        assert_eq!(found.path, default);
         let warning = found.warning.unwrap();
-        assert!(warning.contains("Set store_dir"), "{warning}");
-        // Once the new default holds a store, it wins.
+        assert!(warning.contains("no longer used"), "{warning}");
+        assert!(warning.contains("set store_dir"), "{warning}");
+        // Once the default holds a store, there is no warning.
         std::fs::create_dir_all(&default).unwrap();
         std::fs::write(default.join("session.db"), b"").unwrap();
         let found = store_folder(None, &none, Some(default.clone()), &old).unwrap();
