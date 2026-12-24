@@ -24,7 +24,7 @@ cargo test --workspace
 
 ## Checks
 
-CI runs these on Linux (x86_64, arm64), macOS (arm64, x86_64) and Windows (x86_64). Run them before you push:
+CI runs these on Linux (x86_64, arm64), macOS (arm64, x86_64) and Windows (x86_64); macOS on Bitrise Build Hub, with x86_64 cross-compiled on Apple silicon and run under Rosetta. Run them before you push:
 
 ```bash
 cargo fmt --all --check
