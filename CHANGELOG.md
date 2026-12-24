@@ -13,6 +13,13 @@
   sent a request's head within 10 seconds, and answers 408 when a body has not
   arrived within 30 seconds, so a local program cannot hold the API busy
   without the token.
+- **No store in the current folder** ([#166](https://github.com/erwinvaneijk/whatsapp-mcp/issues/166)):
+  the store folder from before 1.2, `whatsapp-bridge/store` in the folder a
+  command starts in, is no longer used, as anyone who can write to that folder
+  could put a store there. **If your store is still there**, set `store_dir` in
+  the configuration file to its absolute path; a warning names it while the
+  default store folder is empty. Without a home folder, `store_dir` or
+  `--store` is now required.
 
 ## 1.6.1
 
