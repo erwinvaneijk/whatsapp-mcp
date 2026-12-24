@@ -16,7 +16,7 @@ jobs:
   # builds, lints and tests here; the toolchain comes from rust-toolchain.toml.
   rust:
     name: Rust (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.bitrise && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-macos-pool-2' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -24,10 +24,10 @@ jobs:
         include:
           - { name: Linux x86_64, os: ubuntu-latest }
           - { name: Linux arm64, os: ubuntu-24.04-arm }
-          # macOS arm64 runs in its own workflow (macos-arm64.yml): GitHub
-          # is often short of those runners, and a job that never gets one is
-          # cancelled, which would fail this whole run.
-          - { name: macOS x86_64, os: macos-15-intel }
+          # macOS arm64 runs in its own workflow (macos-arm64.yml). macOS
+          # x86_64 runs on Bitrise Build Hub, cross-compiled on Apple silicon;
+          # pull requests from forks keep GitHub's Intel runner (os).
+          - { name: macOS x86_64, os: macos-15-intel, bitrise: true, target: x86_64-apple-darwin }
           - { name: Windows x86_64, os: windows-latest }
     defaults:
       run:
@@ -35,8 +35,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Bitrise's Macs are Apple silicon and may lack rustup. macOS x86_64
+      # is cross-compiled there, and its tests and binary run under Rosetta.
+      - name: Install rustup if missing
+        if: runner.os == 'macOS'
+        run: |
+          command -v rustup >/dev/null || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          }
+
       - name: Install the pinned toolchain
         run: rustup toolchain install
+
+      - name: Build for macOS x86_64, and run under Rosetta
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: |
+          rustup target add x86_64-apple-darwin
+          arch -x86_64 /usr/bin/true || { echo "::error::Rosetta is missing: x86_64 code cannot run here"; exit 1; }
+          echo "CARGO_BUILD_TARGET=x86_64-apple-darwin" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
@@ -67,7 +84,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Run the binary
-        run: target/release/whatsapp-mcp --version
+        run: target/${CARGO_BUILD_TARGET:-.}/release/whatsapp-mcp --version
 
       # log_output: syslog on Linux: serve's startup lines must reach the
       # local syslog (/dev/log, journald on the runner), tagged whatsapp-mcp.
