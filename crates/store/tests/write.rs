@@ -462,12 +462,12 @@ fn written_data_reads_back_through_the_mcp_queries() {
         messages[0].timestamp.display(),
         "2026-11-04 22:00:52 +01:00"
     );
-    assert_eq!(messages[0].chat_name.as_deref(), Some("Tom B."));
+    assert_eq!(messages[0].chat_name.as_deref(), Some("~Tom B."));
     assert_eq!(
         db.names().phone_number("200000000000002@lid"),
         "31600000002"
     );
-    assert_eq!(db.sender_name("200000000000002"), "Tom B.");
+    assert_eq!(db.sender_name("200000000000002"), "~Tom B.");
 }
 
 #[test]

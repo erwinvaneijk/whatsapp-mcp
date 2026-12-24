@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\n  \"phone_number\": \"31600000011\",\n  \"name\": \"Bakery Delta\",\n  \"jid\": \"31600000011@s.whatsapp.net\"\n}",
+        "text": "{\n  \"phone_number\": \"31600000011\",\n  \"name\": \"~Bakery Delta\",\n  \"jid\": \"31600000011@s.whatsapp.net\"\n}",
         "type": "text"
       }
     ],
@@ -16,7 +16,7 @@
       "result": [
         {
           "jid": "31600000011@s.whatsapp.net",
-          "name": "Bakery Delta",
+          "name": "~Bakery Delta",
           "phone_number": "31600000011"
         }
       ]
