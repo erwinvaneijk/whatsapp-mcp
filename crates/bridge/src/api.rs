@@ -183,7 +183,14 @@ impl<B: Backend> Api<B> {
             if !signature.verify(&self.token, parts.method.as_str(), parts.uri.path(), &body) {
                 return unauthorized();
             }
+            // The body may have taken long: the window is checked again, and
+            // the list pruned, with one reading of the clock under the lock,
+            // so a nonce is dropped only once no request can still use it.
             let mut seen = self.seen.lock().expect("nonce list");
+            let now = jiff::Timestamp::now().as_second();
+            if (now - signature.time).abs() > SIGNATURE_WINDOW {
+                return unauthorized();
+            }
             seen.retain(|_, time| (now - *time).abs() <= SIGNATURE_WINDOW);
             if seen.insert(signature.nonce, signature.time).is_some() {
                 log::warning("Refused a signed request that was sent before");

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Signed requests and slow bodies**: the bridge checks a signed request's
+  time again once its body has arrived, and drops a nonce from its list only
+  when no request can still use it. A request whose body comes after the
+  one-minute window is refused, and is never accepted twice.
+- **Nested copies of the tag**: a copy of the `<message_content>` tag inside
+  another, unclosed copy is neutralised too, in message text and in names.
+
 ## 1.6.1
 
 Security fixes for alerts, `download_media`, logs and the CI workflows, from

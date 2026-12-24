@@ -926,3 +926,91 @@ async fn signed_requests() {
     // Only the first request reached the backend.
     assert_eq!(a.backend.calls.lock().unwrap().len(), 1);
 }
+
+/// A body that arrives when the test sends it.
+struct Later(Option<tokio::sync::oneshot::Receiver<Bytes>>);
+
+impl hyper::body::Body for Later {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
+        use std::future::Future;
+        let Some(rx) = self.0.as_mut() else {
+            return std::task::Poll::Ready(None);
+        };
+        match std::pin::Pin::new(rx).poll(cx) {
+            std::task::Poll::Pending => std::task::Poll::Pending,
+            std::task::Poll::Ready(got) => {
+                self.0 = None;
+                std::task::Poll::Ready(got.ok().map(|b| Ok(hyper::body::Frame::data(b))))
+            }
+        }
+    }
+}
+
+/// A request whose headers arrive in the time window but whose body comes
+/// after it is refused, also once a newer request has dropped its nonce from
+/// the list (GHSA-cff4-943f-58j9; test by the reporter, turned around).
+#[tokio::test]
+async fn a_body_that_arrives_after_the_window_is_refused() {
+    let a = api(Fake::default(), "");
+    let body = r#"{"recipient":"31612345678","message":"hi"}"#;
+    let start = jiff::Timestamp::now().as_second();
+    let captured = sign(
+        TOKEN,
+        "POST",
+        "/api/send",
+        start - 59,
+        &format!("{:032x}", 7),
+        body.as_bytes(),
+    );
+    let request = |header: String, body: Later| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/send")
+            .header(SIGNATURE_HEADER, header)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .unwrap()
+    };
+    let (tx1, rx1) = tokio::sync::oneshot::channel();
+    let (tx2, rx2) = tokio::sync::oneshot::channel();
+    let first = a.handle(request(captured.clone(), Later(Some(rx1))));
+    let second = a.handle(request(captured, Later(Some(rx2))));
+    let script = async {
+        // The signature is now more than 60 seconds old.
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        tx1.send(Bytes::from(body)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // serve's next request, signed now, drops the old nonce.
+        let now = jiff::Timestamp::now().as_second();
+        let fresh = sign(
+            TOKEN,
+            "POST",
+            "/api/send",
+            now,
+            &format!("{:032x}", 8),
+            body.as_bytes(),
+        );
+        let answer = a
+            .handle(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/send")
+                    .header(SIGNATURE_HEADER, fresh)
+                    .header("Content-Type", "application/json")
+                    .body(Full::new(Bytes::from(body)))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(answer.status().as_u16(), 200);
+        tx2.send(Bytes::from(body)).unwrap();
+    };
+    let (first, second, ()) = tokio::join!(first, second, script);
+    assert_eq!(first.status().as_u16(), 401, "accepted after the window");
+    assert_eq!(second.status().as_u16(), 401, "the same signature again");
+    assert_eq!(a.backend.calls.lock().unwrap().len(), 1);
+}
