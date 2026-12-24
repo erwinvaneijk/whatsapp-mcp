@@ -26,6 +26,11 @@
   summary. It now gets a warning, and the summary counts only stored messages.
   A group message stored live and sent again in a history sync is no longer
   taken for another sender's: senders are compared by their user part.
+- **Push names start with ~** ([#164](https://github.com/erwinvaneijk/whatsapp-mcp/issues/164)):
+  a name that a contact chose themselves (a push or business name), shown
+  because the user saved no name for them, now starts with `~`, as WhatsApp
+  shows it, so it cannot pass for a saved contact's name. The server's
+  instructions say so.
 
 ## 1.6.1
 

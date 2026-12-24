@@ -78,6 +78,9 @@ pub struct Names {
     pn_to_lid: HashMap<String, String>,
 }
 
+/// What a name its owner chose (push or business name) starts with.
+pub const PUSH_NAME_MARK: &str = "~";
+
 /// The user part of a JID: everything before the first `@`.
 pub fn user_part(jid: &str) -> &str {
     jid.split('@').next().unwrap_or(jid)
@@ -172,17 +175,26 @@ impl Names {
     /// The name to show for a chat or sender: the saved contact name, else
     /// the stored chat name (unless it is just the number), else the push
     /// name, else the stored name as it is. Groups keep their stored name.
+    ///
+    /// A push or business name is chosen by its owner, so it could be the
+    /// name of a saved contact: it starts with `~`, as WhatsApp shows it
+    /// (#164).
     pub fn display_name(&self, jid: Option<&str>, stored: Option<&str>) -> Option<String> {
         let Some(jid) = jid.filter(|j| !j.is_empty() && !j.ends_with("@g.us")) else {
             return stored.map(str::to_string);
         };
         let user = user_part(jid);
         let useful_stored = if stored == Some(user) { None } else { stored };
-        self.lookup(&self.saved, user)
+        if let Some(name) = self
+            .lookup(&self.saved, user)
             .or(non_empty_str(useful_stored))
-            .or(self.lookup(&self.fallback, user))
-            .or(stored)
-            .map(str::to_string)
+        {
+            return Some(name.to_string());
+        }
+        match self.lookup(&self.fallback, user) {
+            Some(chosen) => Some(format!("{PUSH_NAME_MARK}{chosen}")),
+            None => stored.map(str::to_string),
+        }
     }
 
     /// Whether a chat JID contains this phone number: in the JID itself, or
@@ -245,9 +257,10 @@ mod tests {
         );
         // A stored name that is just the number is skipped for the push name,
         // found through the LID map.
+        // It starts with ~: Tom chose it, so it could be anyone's name (#164).
         assert_eq!(
             d("200000000000002@lid", Some("200000000000002")).as_deref(),
-            Some("Tom B.")
+            Some("~Tom B.")
         );
         // A useful stored name wins over the push name.
         assert_eq!(
