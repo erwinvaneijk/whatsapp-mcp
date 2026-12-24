@@ -293,20 +293,37 @@ fn another_sender_cannot_replace_a_message() {
             )
             .unwrap()
     };
-    writer
-        .store_message(&message("31600000000", true, "mine"))
-        .unwrap();
-    writer
-        .store_message(&message("31600000009", false, "forged"))
-        .unwrap();
-    writer
-        .store_message(&message("31600000000", false, "forged"))
-        .unwrap();
+    let store = |sender: &str, from_me: bool, content: &str| {
+        writer
+            .store_message(&message(sender, from_me, content))
+            .unwrap()
+    };
+    // store_message says whether it stored the message (#182).
+    assert!(store("31600000000", true, "mine"));
+    assert!(!store("31600000009", false, "forged"));
+    assert!(!store("31600000009@s.whatsapp.net", false, "forged"));
+    assert!(!store("31600000000", false, "forged"));
     assert_eq!(stored(), ("31600000000".into(), "mine".into(), true));
-    writer
-        .store_message(&message("31600000000", true, "mine, again"))
-        .unwrap();
+    assert!(store("31600000000", true, "mine, again"));
     assert_eq!(stored(), ("31600000000".into(), "mine, again".into(), true));
+    // The same sender as a whole JID, as the history sync stores a group
+    // participant: the same message, so it is stored again.
+    assert!(store(
+        "31600000000@s.whatsapp.net",
+        true,
+        "from the history"
+    ));
+    assert_eq!(
+        stored(),
+        (
+            "31600000000@s.whatsapp.net".into(),
+            "from the history".into(),
+            true
+        )
+    );
+    assert!(store("31600000000", true, "live again"));
+    // Without text or media nothing is stored.
+    assert!(!store("31600000000", true, ""));
 }
 
 #[test]

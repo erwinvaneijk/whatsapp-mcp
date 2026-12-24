@@ -20,6 +20,12 @@
   the configuration file to its absolute path; a warning names it while the
   default store folder is empty. Without a home folder, `store_dir` or
   `--store` is now required.
+- **Messages that are not stored are not logged as stored** ([#182](https://github.com/erwinvaneijk/whatsapp-mcp/issues/182)):
+  a message that reuses the ID of a stored message from another sender was
+  refused, but still logged as stored and counted in the history sync's
+  summary. It now gets a warning, and the summary counts only stored messages.
+  A group message stored live and sent again in a history sync is no longer
+  taken for another sender's: senders are compared by their user part.
 
 ## 1.6.1
 

@@ -126,17 +126,20 @@ impl Writer {
     /// from the same sender. A message from another sender that reuses the
     /// ID changes nothing: the sender's client chooses the ID, so it must not
     /// overwrite someone else's message. A message without text and without
-    /// media is not stored.
+    /// media is not stored. Says whether the message was stored (#182).
+    ///
+    /// Senders are compared by their user part: live messages store the
+    /// sender's user, the history sync a group participant's whole JID.
     ///
     /// An upsert, not `INSERT OR REPLACE`: REPLACE deletes the old row
     /// without firing the delete trigger, which left its entry in the
     /// full-text index, and gave the row a new rowid.
-    pub fn store_message(&self, m: &NewMessage) -> Result<()> {
+    pub fn store_message(&self, m: &NewMessage) -> Result<bool> {
         if m.content.is_empty() && m.media_type.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let quoted = (!m.quoted_message_id.is_empty()).then_some(m.quoted_message_id.as_str());
-        self.conn.execute(
+        let changed = self.conn.execute(
             "INSERT INTO messages
 		(id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url, media_key, file_sha256, file_enc_sha256, file_length, quoted_message_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -146,7 +149,9 @@ impl Writer {
 		  filename = excluded.filename, url = excluded.url, media_key = excluded.media_key,
 		  file_sha256 = excluded.file_sha256, file_enc_sha256 = excluded.file_enc_sha256,
 		  file_length = excluded.file_length, quoted_message_id = excluded.quoted_message_id
-		WHERE messages.sender IS excluded.sender AND messages.is_from_me IS excluded.is_from_me",
+		WHERE substr(messages.sender, 1, instr(messages.sender || '@', '@') - 1)
+		      IS substr(excluded.sender, 1, instr(excluded.sender || '@', '@') - 1)
+		  AND messages.is_from_me IS excluded.is_from_me",
             params![
                 m.id,
                 m.chat_jid,
@@ -164,7 +169,7 @@ impl Writer {
                 quoted,
             ],
         )?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     /// A message's media details, or `None` when the message is not stored.
