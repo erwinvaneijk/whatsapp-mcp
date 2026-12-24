@@ -26,6 +26,16 @@ use crate::log;
 /// The largest request body accepted.
 pub const MAX_BODY: usize = 1 << 20;
 
+/// The most connections served at once; more wait to be accepted. serve
+/// makes a few at a time, so this only bounds a program that holds many open.
+pub const MAX_CONNECTIONS: usize = 64;
+
+/// How long a connection may take to send a request's head, and then its
+/// body. Both come before the token or signature is checked in full, so
+/// without a limit anyone could hold connections open (#161).
+pub const HEAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+pub const BODY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// What `/api/send` asks for. Missing fields are empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -172,12 +182,15 @@ impl<B: Backend> Api<B> {
             },
         };
         // A signature covers the body, so it is read before anything else.
-        let body = match Limited::new(body, MAX_BODY).collect().await {
-            Ok(body) => body.to_bytes(),
-            Err(e) if e.is::<LengthLimitError>() => {
+        let body = match tokio::time::timeout(BODY_TIMEOUT, Limited::new(body, MAX_BODY).collect())
+            .await
+        {
+            Err(_) => return text(StatusCode::REQUEST_TIMEOUT, "Request Timeout"),
+            Ok(Ok(body)) => body.to_bytes(),
+            Ok(Err(e)) if e.is::<LengthLimitError>() => {
                 return invalid_request("the body is larger than 1 MiB");
             }
-            Err(e) => return invalid_request(&e.to_string()),
+            Ok(Err(e)) => return invalid_request(&e.to_string()),
         };
         if let Some(signature) = signature {
             if !signature.verify(&self.token, parts.method.as_str(), parts.uri.path(), &body) {
@@ -557,16 +570,24 @@ pub async fn serve_on<B: Backend>(
     api: Arc<Api<B>>,
     listener: tokio::net::TcpListener,
 ) -> std::io::Result<()> {
+    let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     loop {
+        let slot = Arc::clone(&slots)
+            .acquire_owned()
+            .await
+            .expect("the semaphore is never closed");
         let (stream, _) = listener.accept().await?;
         let api = Arc::clone(&api);
         tokio::spawn(async move {
+            let _slot = slot;
             let service = hyper::service::service_fn(move |request| {
                 let api = Arc::clone(&api);
                 async move { Ok::<_, std::convert::Infallible>(api.handle(request).await) }
             });
             let io = hyper_util::rt::TokioIo::new(stream);
             if let Err(e) = hyper::server::conn::http1::Builder::new()
+                .timer(hyper_util::rt::TokioTimer::new())
+                .header_read_timeout(HEAD_TIMEOUT)
                 .serve_connection(io, service)
                 .await
             {
