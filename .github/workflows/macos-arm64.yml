@@ -21,12 +21,8 @@ permissions:
 jobs:
   rust:
     name: Rust (macOS arm64)
-    runs-on: ${{ matrix.bitrise && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-bitrise-runner-macos' || matrix.os }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-bitrise-runner-macos' || 'macos-15' }}
     timeout-minutes: 30
-    strategy:
-      matrix:
-        include:
-          - { os: macos-15, bitrise: true }
     steps:
       - uses: actions/checkout@v7
 
