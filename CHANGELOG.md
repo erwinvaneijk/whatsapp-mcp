@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
+
+Security fixes from two reports and the rest of the audit, in place of a
+1.6.2. Restart the bridge to run them. **If your store is still in
+`whatsapp-bridge/store` in the folder you start from**, set `store_dir`
+first (see below). Contact names that the contact chose themselves now start
+with `~`.
 
 - **Signed requests and slow bodies**: the bridge checks a signed request's
   time again once its body has arrived, and drops a nonce from its list only
@@ -33,6 +39,8 @@
   instructions say so.
 
 ## 1.6.1
+
+Not published: its release could not be built. Its changes are in 1.7.0.
 
 Security fixes for alerts, `download_media`, logs and the CI workflows, from
 the rest of the audit. No change to the bridge API: restart the bridge to run
