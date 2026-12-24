@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.target }})
-    runs-on: ${{ matrix.bitrise && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-bitrise-runner-macos' || matrix.os }}
+    runs-on: ${{ matrix.bitrise && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-macos-pool-2' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
