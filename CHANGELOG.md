@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`whatsapp-rust` 0.9.0** (pinned at `8574c261`): fixes for sending to groups
+  while their members change, for stale connections and for retried messages; see
+  the [release notes](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.9.0).
+  Restart the bridge after updating. The first start upgrades `session.db` in the
+  store; back up the store first if you may want to go back to an older version.
+
 ## 1.7.0
 
 Security fixes from two reports and the rest of the audit, in place of a
