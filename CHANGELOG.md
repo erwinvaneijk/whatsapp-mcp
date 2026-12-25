@@ -10,6 +10,10 @@ start upgrades `session.db`: back up the store first if you may want to go back.
   the [release notes](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.9.0).
   Restart the bridge after updating. The first start upgrades `session.db` in the
   store; back up the store first if you may want to go back to an older version.
+- **Plugin 1.7.1**: the plugin downloads the 1.7.1 binaries (pinned checksums
+  updated with `scripts/bump-plugin.sh`). After `claude plugin update`, start
+  a new session and run `whatsapp-mcp service install` to restart the bridge
+  on it.
 
 ## 1.7.0
 
