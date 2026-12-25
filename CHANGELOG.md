@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.7.1
+
+A new version of the WhatsApp library. Restart the bridge to run it. Its first
+start upgrades `session.db`: back up the store first if you may want to go back.
 
 - **`whatsapp-rust` 0.9.0** (pinned at `8574c261`): fixes for sending to groups
   while their members change, for stale connections and for retried messages; see
