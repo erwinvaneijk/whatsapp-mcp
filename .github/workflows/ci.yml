@@ -16,18 +16,19 @@ jobs:
   # builds, lints and tests here; the toolchain comes from rust-toolchain.toml.
   rust:
     name: Rust (${{ matrix.name }})
-    runs-on: ${{ matrix.bitrise && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'bitrise-runner-macos-pool-2' || matrix.os }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && matrix.bitrise || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux x86_64, os: ubuntu-latest }
+          # bitrise: the Bitrise Build Hub pool to run on; pull requests from
+          # forks keep GitHub's runner (os).
+          - { name: Linux x86_64, os: ubuntu-latest, bitrise: bitrise-runner-linux-2 }
           - { name: Linux arm64, os: ubuntu-24.04-arm }
           # macOS arm64 runs in its own workflow (macos-arm64.yml). macOS
-          # x86_64 runs on Bitrise Build Hub, cross-compiled on Apple silicon;
-          # pull requests from forks keep GitHub's Intel runner (os).
-          - { name: macOS x86_64, os: macos-15-intel, bitrise: true, target: x86_64-apple-darwin }
+          # x86_64 is cross-compiled on Bitrise's Apple silicon.
+          - { name: macOS x86_64, os: macos-15-intel, bitrise: bitrise-runner-macos-pool-2, target: x86_64-apple-darwin }
           - { name: Windows x86_64, os: windows-latest }
     defaults:
       run:
@@ -35,10 +36,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Bitrise's Macs are Apple silicon and may lack rustup. macOS x86_64
-      # is cross-compiled there, and its tests and binary run under Rosetta.
+      # Bitrise's machines may lack rustup. Its Macs are Apple silicon: macOS
+      # x86_64 is cross-compiled there, and its tests and binary run under Rosetta.
       - name: Install rustup if missing
-        if: runner.os == 'macOS'
+        if: runner.os != 'Windows'
         run: |
           command -v rustup >/dev/null || {
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
